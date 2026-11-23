@@ -58,8 +58,13 @@ struct OpenTool: NativeTool {
 
     func call(_ arguments: JSONValue, meta: JSONValue) async -> JSONValue {
         await run { @MainActor () async throws(ToolFailure) -> JSONValue in
-            let a = try Arguments(arguments, allowed: ["url", "width", "height", "settle_ms", "headless", "timeout_secs"])
+            let a = try Arguments(arguments, allowed: ["url", "width", "height", "settle_ms", "headless", "timeout_secs", "signed_in"])
             let url = try checkURL(try a.string("url"))
+            // The engine's saved sign-ins are profiles of its own browser, which WebKit can't open:
+            // unset or false opens signed out (the reply says so), and true is refused.
+            if try a.bool("signed_in", false) {
+                throw .invalid("The WebKit browser can't use a saved sign-in. Open the site with signed_in: false, or turn the Craft Anything for Mac plugin off to use the saved one.")
+            }
             let (width, height) = (try a.int("width", 1440), try a.int("height", 900))
             guard (320...3840).contains(width), (320...4000).contains(height) else { throw .invalid("width must be 320..=3840 and height 320..=4000") }
             _ = try a.bool("headless", true)
@@ -83,7 +88,7 @@ struct OpenTool: NativeTool {
             let summary = e == 0 && f == 0 ? opened : "\(opened) While loading: \(e) error(s), \(f) failed request(s)."
             return Reply.evidence(
                 subject: shown,
-                result: ["url": .string(finalURL), "title": .string(title), "facts": facts, "health": health, "browser": .string(WebKitBrowserTools.product)],
+                result: ["url": .string(finalURL), "title": .string(title), "facts": facts, "health": health, "browser": .string(WebKitBrowserTools.product), "signed_in": false, "signed_in_site": .null],
                 summary: summary,
                 limitations: [("private_profile", "A fresh private browser: pages behind a login show their signed-out state."), WebKitBrowserTools.webkitNote]
                     + (hidden ? [("page_hidden", "The page believed it was hidden, so lazy pictures and animations may not have run.")] : []))

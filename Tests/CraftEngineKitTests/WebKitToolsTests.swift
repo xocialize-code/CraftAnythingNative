@@ -158,7 +158,10 @@ private let nativeTools: URL? = {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("cany-capture-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let opened = try await call("web_site_open", ["url": .string(url), "settle_ms": 300], meta: ["clean_room": false])
+        let saved = try await call("web_site_open", ["url": .string(url), "signed_in": true])
+        #expect(saved["isError"] == true, "a saved sign-in is the engine's browser's, so asking for one is refused: \(saved)")
+        let opened = try await call("web_site_open", ["url": .string(url), "settle_ms": 300, "signed_in": false], meta: ["clean_room": false])
+        #expect(opened.at("/structuredContent/result/signed_in") == false)
         try #require(opened["structuredContent"]?["result"]?["title"] == "Live", "\(opened)")
         #expect(opened.at("/structuredContent/result/health/errors/0/text") == "planted error", "console errors are kept")
         let width = opened.at("/structuredContent/result/facts/width")?.int ?? 0
