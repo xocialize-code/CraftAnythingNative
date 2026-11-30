@@ -11,6 +11,7 @@ struct ToolsView: View {
         HSplitView {
             VStack(spacing: 0) {
                 TextField("Find a tool", text: $search)
+                    .accessibilityIdentifier("findTool")
                     .textFieldStyle(.roundedBorder)
                     .padding(8)
                 list
@@ -46,6 +47,11 @@ struct ToolsView: View {
                             Text(t.name).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         .tag(t.name)
+                        // One element with an action of its own: a list row has no name for
+                        // accessibility, so VoiceOver's activate (and a check) picks the tool here.
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("tool.\(t.name)")
+                        .accessibilityAction { selected = t.name }
                     }
                 }
             }
@@ -94,7 +100,7 @@ private struct ToolRunner: View {
                         Button("Stop") { running.cancel() }.keyboardShortcut(.cancelAction)
                         ProgressView().controlSize(.small)
                     } else {
-                        Button("Run", action: run).keyboardShortcut(.return, modifiers: .command)
+                        Button("Run", action: run).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("runTool")
                     }
                     if let problem { Text(problem).foregroundStyle(.red) }
                     Spacer()
@@ -108,6 +114,7 @@ private struct ToolRunner: View {
                                 if engine.cleanRoom { DeepModeNeeded() } else { Text("Deep mode is on now: run it again.").foregroundStyle(.secondary) }
                             }
                             Text(result.json.pretty())
+                                .accessibilityIdentifier("toolResult")
                                 .font(.caption.monospaced())
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)

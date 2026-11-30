@@ -31,8 +31,10 @@ struct ProjectView: View {
             ToolbarItemGroup {
                 Button("Play", systemImage: "play.fill") { act { await model.play(engine: engine) } }
                     .help("Start the app or game it built")
+                    .accessibilityIdentifier("play")
                 Button("Stop Build", systemImage: "stop.fill") { act { await model.stop(engine: engine) } }
                     .disabled(!model.running && model.queued == nil)
+                    .accessibilityIdentifier("stopBuild")
                 Button("Show in Finder", systemImage: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.folder)])
                 }
@@ -46,7 +48,7 @@ struct ProjectView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     if model.running { ProgressView().controlSize(.small) }
-                    Text(model.statusLabel.isEmpty ? "…" : model.statusLabel).font(.headline)
+                    Text(model.statusLabel.isEmpty ? "…" : model.statusLabel).font(.headline).accessibilityIdentifier("projectStatus")
                     if let q = model.queued { Text("Queued (\(q))").foregroundStyle(.secondary) }
                     if !model.stack.isEmpty { Text(model.stack).font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(.quaternary, in: Capsule()) }
                     if !model.browser.isEmpty {
@@ -85,7 +87,9 @@ struct ProjectView: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .onSubmit(send)
+                .accessibilityIdentifier("message")
             Button(model.running ? "Send" : "Start Change", action: send)
+                .accessibilityIdentifier("sendMessage")
                 .disabled(busy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(12)

@@ -2,9 +2,16 @@ import AppKit
 import CraftEngineKit
 import SwiftUI
 
-/// How this run was started: normally, or as a check that saves a picture of the window and quits.
+/// How this run was started: normally, as a check that saves a picture of the window and quits
+/// (`--screenshot <file>`), or as a check that stays open on a folder of its own
+/// (`--check` for a fresh temporary one, `--check-folder <folder>` for one that is kept; both are
+/// for driving the app with AppProbe).
 struct LaunchOptions {
     var screenshot: URL?
+    /// Where a check keeps the engine's settings, projects and inbox, away from the person's own.
+    var checkFolder: URL?
+    /// A check that stays open on a fresh temporary folder (`--check`).
+    var check = false
     var section: SidebarItem = .newBuild
 
     static func parse(_ args: [String]) -> LaunchOptions {
@@ -13,6 +20,8 @@ struct LaunchOptions {
         while let a = it.next() {
             switch a {
             case "--screenshot": o.screenshot = it.next().map { URL(fileURLWithPath: $0) }
+            case "--check-folder": o.checkFolder = it.next().map { URL(fileURLWithPath: $0, isDirectory: true) }
+            case "--check": o.check = true
             case "--section":
                 switch it.next() {
                 case "tools": o.section = .tools
@@ -50,11 +59,13 @@ struct CraftAnythingNativeApp: App {
     init() {
         let options = LaunchOptions.parse(CommandLine.arguments)
         let fm = FileManager.default
-        if options.screenshot != nil {
+        if options.screenshot != nil || options.checkFolder != nil || options.check {
             // A check, not the person using the app: the engine's settings, projects and inbox go
-            // to a fresh temp folder.
-            let temp = fm.temporaryDirectory.appendingPathComponent("CraftAnythingNative-check-\(UUID().uuidString)")
-            _engine = State(initialValue: EngineModel(inboxDir: temp.appendingPathComponent("inbox"), configDir: temp.appendingPathComponent("config")))
+            // to the folder the check names, or to a fresh temp folder.
+            let temp = options.checkFolder ?? fm.temporaryDirectory.appendingPathComponent("CraftAnythingNative-check-\(UUID().uuidString)")
+            let config = temp.appendingPathComponent("config")
+            Self.keepProjects(in: temp.appendingPathComponent("projects"), config: config)
+            _engine = State(initialValue: EngineModel(inboxDir: temp.appendingPathComponent("inbox"), configDir: config))
         } else {
             let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
             _engine = State(initialValue: EngineModel(inboxDir: support.appendingPathComponent("CraftAnythingNative/inbox")))
@@ -64,8 +75,22 @@ struct CraftAnythingNativeApp: App {
         NSApp.activate()
     }
 
+    /// A check's first settings: its projects are kept in `projects`. Without this the engine
+    /// lists and saves in the person's own projects folder, whatever settings folder it reads.
+    /// Settings a check already has are left as they are.
+    private static func keepProjects(in projects: URL, config: URL) {
+        let fm = FileManager.default
+        let file = config.appendingPathComponent("config.toml")
+        guard !fm.fileExists(atPath: file.path) else { return }
+        try? fm.createDirectory(at: config, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: projects, withIntermediateDirectories: true)
+        let path = projects.path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        try? Data("projects_dir = \"\(path)\"\n".utf8).write(to: file)
+    }
+
     var body: some Scene {
-        WindowGroup("Craft Anything") {
+        // A short id: it becomes the window's accessibility identifier ("main-AppWindow-1").
+        WindowGroup("Craft Anything", id: "main") {
             ContentView(initial: options.section)
                 .environment(engine)
                 .frame(minWidth: 900, minHeight: 600)

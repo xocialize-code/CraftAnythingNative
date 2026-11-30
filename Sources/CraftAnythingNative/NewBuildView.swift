@@ -37,6 +37,8 @@ struct NewBuildView: View {
         Form {
             Section("What should it make?") {
                 TextEditor(text: $request)
+                    .accessibilityLabel("What should it make?")
+                    .accessibilityIdentifier("request")
                     .font(.body)
                     .frame(minHeight: 90)
                     .overlay(alignment: .topLeading) {
@@ -54,14 +56,15 @@ struct NewBuildView: View {
                     ForEach(Original.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("original")
                 switch original {
                 case .none:
                     Text("The builder works from your words alone.").foregroundStyle(.secondary)
                 case .website:
-                    TextField("Address", text: $address, prompt: Text("https://example.com"))
+                    TextField("Address", text: $address, prompt: Text("https://example.com")).accessibilityIdentifier("address")
                 case .file:
                     HStack {
-                        TextField("Path", text: $path, prompt: Text("/Applications/Something.app"))
+                        TextField("Path", text: $path, prompt: Text("/Applications/Something.app")).accessibilityIdentifier("path")
                         Button("Choose…", action: choose)
                     }
                 }
@@ -80,12 +83,14 @@ struct NewBuildView: View {
                     Divider()
                     ForEach(stacks, id: \.self) { Text($0).tag($0) }
                 }
-                Stepper("Refinement rounds: \(rounds)", value: $rounds, in: 0...6)
+                .accessibilityIdentifier("buildWith")
+                Stepper("Refinement rounds: \(rounds)", value: $rounds, in: 0...6).accessibilityIdentifier("rounds")
                 LabeledContent("Saved in", value: engine.projectsDir.isEmpty ? "The engine's projects folder" : engine.projectsDir)
+                    .accessibilityIdentifier("savedIn")
             }
             if mayBeGame {
                 Section {
-                    Toggle("Let the builder generate pictures and 3D models", isOn: $generateAssets)
+                    Toggle("Let the builder generate pictures and 3D models", isOn: $generateAssets).accessibilityIdentifier("generateAssets")
                 } header: {
                     Text("Game assets")
                 } footer: {
@@ -101,6 +106,7 @@ struct NewBuildView: View {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Spacer()
                     Button("Start Building", action: start)
+                        .accessibilityIdentifier("startBuilding")
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canStart)
                 }

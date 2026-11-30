@@ -20,6 +20,12 @@ projects.
 To capture a window without the person's data, run with `--screenshot <file.png> [--section new|tools|<project folder>]`.
 That draws the window into a PNG and quits. The engine's settings, projects and inbox go to a fresh temp folder.
 
+To drive the app in a check, start it with `--check`: the engine's settings, projects and inbox go to a fresh
+temporary folder, so your own projects are neither listed nor changed (`--check-folder <folder>` keeps them in a
+folder you name). `Docs/hand-test/SMOKE.scenario.md` is the smoke check AppProbe runs that way after the engine pin
+moves: the engine starts, the screens reach it, and no build is started. The main controls carry accessibility
+identifiers (`request`, `startBuilding`, `sidebar.tools`, `tool.<id>`, `runTool`, `toolResult`, `engineBadge`…).
+
 ## Releases
 
 Pushing a `v<version>` tag that matches `VERSION` runs `.github/workflows/release.yml`, which runs

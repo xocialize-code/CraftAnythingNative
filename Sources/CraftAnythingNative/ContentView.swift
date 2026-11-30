@@ -51,7 +51,11 @@ private struct Sidebar: View {
         List(selection: $selection) {
             Section {
                 Label("New Build", systemImage: "plus.square.on.square").tag(SidebarItem.newBuild)
+                    .accessibilityIdentifier("sidebar.newBuild")
+                    .accessibilityAction { selection = .newBuild }
                 Label("Tools", systemImage: "wrench.and.screwdriver").tag(SidebarItem.tools)
+                    .accessibilityIdentifier("sidebar.tools")
+                    .accessibilityAction { selection = .tools }
             }
             Section("Projects") {
                 if engine.projects.isEmpty {
@@ -59,6 +63,10 @@ private struct Sidebar: View {
                 }
                 ForEach(engine.projects) { p in
                     ProjectRow(project: p).tag(SidebarItem.project(p.folder))
+                        // As for a tool's row: a list row has no name, so the project is opened here.
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("sidebar.project")
+                        .accessibilityAction { selection = .project(p.folder) }
                 }
             }
         }
@@ -100,6 +108,8 @@ private struct EngineBadge: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .help(engine.enginePath)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("engineBadge")
     }
 
     private var color: Color {
@@ -155,8 +165,8 @@ struct InboxRequestView: View {
                 if request.action != nil { Toggle("Always allow this kind of action for this project", isOn: $always) }
                 HStack {
                     Spacer()
-                    Button("Deny", role: .cancel) { answer(.deny) }
-                    Button("Allow") { answer(.approve(always: always)) }.keyboardShortcut(.defaultAction)
+                    Button("Deny", role: .cancel) { answer(.deny) }.accessibilityIdentifier("inboxDeny")
+                    Button("Allow") { answer(.approve(always: always)) }.keyboardShortcut(.defaultAction).accessibilityIdentifier("inboxAllow")
                 }
             } else {
                 QuestionAnswerControls(request: request, answer: answer)

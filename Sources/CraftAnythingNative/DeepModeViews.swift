@@ -64,6 +64,7 @@ struct ModeToolbarControl: View {
         .pickerStyle(.segmented)
         .labelStyle(.titleAndIcon)
         .fixedSize()
+        .accessibilityIdentifier("mode")
         .disabled(engine.phase != .ready || engine.switchingMode)
         .help(engine.cleanRoom
             ? "Clean room: nothing inside an original is read. Craft Anything works from what you can see."
