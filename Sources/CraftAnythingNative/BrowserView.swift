@@ -26,6 +26,10 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// When a builder last put a page in front of the person (person_browser_show), so a finished
     /// build doesn't replace it with its front page.
     @ObservationIgnored var builderShowedAt: Date?
+    /// Pick mode: a click on the page picks the element under it instead of using it.
+    var picking = false
+    /// What the person picked on this page, each with their comment (see BrowserPicks.swift).
+    var picks: [BrowserPick] = []
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     override init() {
@@ -37,6 +41,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         web.appearance = NSAppearance(named: .aqua)
+        installPicking()
         observations = [
             web.observe(\.url) { [weak self] web, _ in MainActor.assumeIsolated { self?.pageChanged(web) } },
             web.observe(\.title) { [weak self] web, _ in MainActor.assumeIsolated { self?.title = web.title ?? "" } },
@@ -75,8 +80,6 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         return loading ? "The page was still loading after \(timeout)." : nil
     }
 
-    /// Where the person is on the page: the viewport, how far they've scrolled, and what they've
-    /// selected.
     /// Show what a finished build made at `site`: the same page again when the browser is already on
     /// the build's site (reloaded, for the new build), else its front page.
     func present(_ site: URL) {
@@ -87,6 +90,8 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    /// Where the person is on the page: the viewport, how far they've scrolled, and what they've
+    /// selected.
     func viewState() async -> [String: JSONValue] {
         let script = "JSON.stringify({w: innerWidth, h: innerHeight, x: scrollX, y: scrollY, ph: document.documentElement.scrollHeight, sel: String(getSelection() || '')})"
         guard let json = try? await web.evaluateJavaScript(script) as? String, let v = JSONValue.parse(json) else { return [:] }
@@ -121,10 +126,20 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         } catch {
             return .failure(BuildStartError(message: "The page couldn't be saved: \(error.localizedDescription)"))
         }
-        return .success(SharedPage(url: url, title: title, picture: "\(relative)/page.png", text: "\(relative)/page.txt"))
+        var page = SharedPage(url: url, title: title, picture: "\(relative)/page.png", text: "\(relative)/page.txt")
+        if !picks.isEmpty {
+            page.picks = await savePicks(into: dir, relativeTo: URL(fileURLWithPath: projectFolder))
+            page.picksFile = "\(relative)/picks.json"
+        }
+        return .success(page)
     }
 
     private func pageChanged(_ web: WKWebView) {
+        // Picks belong to the page they were made on.
+        if web.url != url {
+            picks = []
+            picking = false
+        }
         url = web.url
         if let u = web.url { address = u.absoluteString }
     }
@@ -225,18 +240,33 @@ struct SharedPage {
     var title: String
     var picture: String
     var text: String
+    /// The parts of the page the person picked, as saved (see `BrowserModel.savePicks`).
+    var picks: [JSONValue] = []
+    var picksFile: String?
 
     /// What the builder is told, after the person's own words.
     func message(_ words: String) -> String {
         let said = words.isEmpty ? "Have a look at this page." : words
         let named = title.isEmpty ? url.absoluteString : "\(url.absoluteString) (\(title))"
-        return "\(said)\n\nI'm sharing the page I'm looking at in Craft Anything's browser: \(named). What I see is pictured in \(picture), and the page's text is in \(text), in the project folder."
+        var message = "\(said)\n\nI'm sharing the page I'm looking at in Craft Anything's browser: \(named). What I see is pictured in \(picture), and the page's text is in \(text), in the project folder."
+        if !picks.isEmpty, let picksFile {
+            let lines = picks.map { p -> String in
+                let n = p["number"]?.int ?? 0
+                let what = p["selector"]?.string ?? ""
+                let comment = p["comment"]?.string ?? ""
+                let pic = p["picture"]?.string.map { ", pictured in \($0)" } ?? ""
+                return "\(n). \(what)\(pic)\(comment.isEmpty ? "" : ": \(comment)")"
+            }
+            message += "\n\nI picked \(picks.count == 1 ? "this part" : "these parts") of the page (numbered on the page picture too; its styles, box and markup are in \(picksFile)):\n" + lines.joined(separator: "\n")
+        }
+        return message
     }
 }
 
-/// Back, forward, reload or stop, and the address.
+/// Back, forward, reload or stop, and the address; with `picks`, the switch for pick mode.
 struct BrowserBar: View {
     @Environment(BrowserModel.self) private var browser
+    var picks = false
 
     var body: some View {
         @Bindable var browser = browser
@@ -259,6 +289,15 @@ struct BrowserBar: View {
                 .onSubmit { browser.go() }
                 .accessibilityLabel("Address")
                 .accessibilityIdentifier("browserAddress")
+            if picks {
+                Toggle(isOn: Binding(get: { browser.picking }, set: { browser.setPicking($0) })) {
+                    Label("Pick", systemImage: "scope")
+                }
+                .toggleStyle(.button)
+                .disabled(browser.url == nil)
+                .help(browser.picking ? "Stop picking: clicks use the page again" : "Pick parts of the page to point the builder at: click one, then say what about it")
+                .accessibilityIdentifier("browserPick")
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)

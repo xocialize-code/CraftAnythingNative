@@ -147,9 +147,10 @@ struct ProjectView: View {
     /// The browser, and a note to send the builder with the page it shows.
     private var browserPane: some View {
         VStack(spacing: 0) {
-            BrowserBar()
+            BrowserBar(picks: true)
             Divider()
             BrowserPage(empty: "Type an address above, or press Play to see the website this project built. You can then send the builder the page you're on, with a note.")
+            if !browser.picks.isEmpty { PickList() }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -164,9 +165,10 @@ struct ProjectView: View {
                         .disabled(sharing || busy || browser.url == nil)
                         .accessibilityIdentifier("sharePage")
                 }
-                Text(model.running
-                     ? "The builder gets the page's address, a picture of what you see and its text, with your note."
-                     : "Starts a change with the page's address, a picture of what you see and its text, and your note.")
+                Text((model.running
+                     ? "The builder gets the page's address, a picture of what you see and its text, with your note"
+                     : "Starts a change with the page's address, a picture of what you see and its text, and your note")
+                     + (browser.picks.isEmpty ? ". Pick (in the bar) points at parts of the page." : ", and what you picked."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -182,6 +184,8 @@ struct ProjectView: View {
             switch await browser.sharePage(into: model.folder) {
             case .success(let page):
                 shareNote = ""
+                browser.setPicking(false)
+                browser.clearPicks()
                 await model.send(page.message(words), engine: engine)
             case .failure(let e):
                 model.lastError = e.message
@@ -295,6 +299,51 @@ private struct ConversationRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(4)
         }
+    }
+}
+
+/// What the person picked on the page, each with a comment for the builder.
+private struct PickList: View {
+    @Environment(BrowserModel.self) private var browser
+
+    var body: some View {
+        @Bindable var browser = browser
+        VStack(alignment: .leading, spacing: 4) {
+            Divider()
+            HStack {
+                Text("Picked").font(.caption.bold())
+                Spacer()
+                Button("Clear") { browser.clearPicks() }.buttonStyle(.borderless).font(.caption).accessibilityIdentifier("clearPicks")
+            }
+            .padding(.horizontal, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach($browser.picks) { $pick in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(pick.id)")
+                                .font(.caption.bold())
+                                .frame(minWidth: 18)
+                                .background(Color.orange, in: Capsule())
+                                .foregroundStyle(.black)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pick.label).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                                TextField("What about it?", text: $pick.comment, prompt: Text("Make this bigger"))
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.callout)
+                                    .accessibilityLabel("What about pick \(pick.id)?")
+                                    .accessibilityIdentifier("pickComment")
+                            }
+                            Button("Remove", systemImage: "xmark") { browser.removePick(pick.id) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .frame(maxHeight: 150)
+        }
+        .padding(.bottom, 6)
     }
 }
 

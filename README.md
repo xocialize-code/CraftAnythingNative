@@ -110,7 +110,14 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
     paged visible text, and a picture saved in the project's `shared/`), and `person_browser_show` opens an
     address there for the person and waits for it to load. A page of the build's own website (a path such as
     `/about`, or an address on this computer) is served by the app's engine at the same path, since a preview a
-    builder starts itself stops when its turn ends. They reach the app over a Unix socket only this user
+    builder starts itself stops when its turn ends. `person_browser_picks` returns what the person picked.
+  - Pick (in the project panel's browser bar) points at parts of a page: in pick mode a click picks the element
+    under it instead of using it (the page never sees the click), each pick is numbered on the page, and the
+    Picked list holds a comment for each. Send Page to Builder sends them with the page (`picks.json`, with each
+    pick's selector, tag, text, trimmed markup, box and key computed styles, and `pick-<n>.png`), and the builder
+    can fetch them itself with `person_browser_picks`. The picking script runs in a content world of its own, apart
+    from the page's scripts, and draws its marks in a closed shadow root. Picks belong to the page: going to
+    another clears them. They reach the app over a Unix socket only this user
     can open (`BrowserBridge`: `~/Library/Application Support/CraftAnythingNative/browser.sock`, or
     `CRAFT_ANYTHING_BROWSER_SOCKET`, which the app sets for its engine); with the app closed, they say so. The
     engine never sees these calls, so they need no approval and leave no evidence.

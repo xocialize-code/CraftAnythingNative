@@ -52,6 +52,7 @@ final class BrowserRegistry {
         case "page":
             return await shared.page(project: project, maxChars: request["max_chars"]?.int ?? 20_000, from: request["start_from_char"]?.int ?? 0)
         case "open": return await shared.open(request["url"]?.string ?? "", project: project)
+        case "picks": return await shared.picks(project: project)
         default: return ["error": "Unknown request."]
         }
     }
@@ -80,6 +81,9 @@ final class BrowserRegistry {
             ]
             if start + part.count < text.count { answer["next_start_from_char"] = .number(Double(start + part.count)) }
             answer.merge(await browser.viewState()) { a, _ in a }
+            if !page.picks.isEmpty {
+                answer["picks"] = .array(page.picks)
+            }
             if project != nil {
                 answer["picture_in_project"] = .string(page.picture)
                 answer["text_file_in_project"] = .string(page.text)
@@ -104,6 +108,22 @@ final class BrowserRegistry {
         ]
         if let failure { answer["error"] = .string(failure) }
         return .object(answer)
+    }
+
+    /// What the person picked on the page, with their comments, saved with a picture of each.
+    private func picks(project: String?) async -> JSONValue {
+        guard let browser = browser(for: project), browser.url != nil else {
+            return ["picks": [], "note": "No page is open in Craft Anything's browser."]
+        }
+        guard !browser.picks.isEmpty else {
+            return ["picks": [], "address": .string(browser.url?.absoluteString ?? ""), "note": "The person hasn't picked anything on this page. They can turn on Pick in the browser's bar and click the parts they mean."]
+        }
+        let folder = project.map { URL(fileURLWithPath: $0) }
+        let stamp = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.omitted).time(includingFractionalSeconds: false).timeSeparator(.omitted))
+            .replacingOccurrences(of: "T", with: "-")
+        let dir = (folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("CraftAnythingNative")).appendingPathComponent("shared/picks-\(stamp)")
+        let saved = await browser.savePicks(into: dir, relativeTo: folder)
+        return ["address": .string(browser.url?.absoluteString ?? ""), "title": .string(browser.title), "picks": .array(saved)]
     }
 
     /// A page of the project's own website (a path such as `/about`, or an address on this
