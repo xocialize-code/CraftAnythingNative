@@ -8,8 +8,9 @@ private let gameStacks: Set<String> = ["Godot", "Unity", "Unreal Engine", "Rust 
 /// The stacks a build can be asked for by name: the engine's stacks.toml names (it takes an engine
 /// or a stack's full name). Builder's choice sends none.
 private let stacks = [
-    "Swift + SwiftUI", "Electron", "Next.js + TypeScript", "React + TypeScript (Vite)", "Rust + egui (eframe)",
-    "Rust (console)", "Rust + macroquad", "Python", "Godot", "Unity", "Unreal Engine",
+    "Swift + SwiftUI", "Electron", "Next.js + TypeScript", "React + TypeScript (Vite)", "Vue + TypeScript (Vite)",
+    "Vue + JavaScript (Vite)", "Rust + egui (eframe)", "Rust (console)", "Rust + macroquad", "Python", "Godot", "Unity",
+    "Unreal Engine",
 ]
 
 /// Start a new project: what to make, what it's like, and what to build it with.
