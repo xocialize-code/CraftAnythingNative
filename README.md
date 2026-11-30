@@ -107,7 +107,7 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
 ## The engine pin
 
 `Tools/engine/pin.env` names the engine commit this shell drives: the `native` branch of our fork (kept
-private, at `xocialize/craft-anything`), based on upstream `main` at `9f3355c` (craft-anything 0.6.1). It adds:
+private, at `xocialize/craft-anything`), based on upstream `main` at `a69c3ed` (craft-anything 0.6.1, 2026-11-29). It adds:
 - the SwiftUI stack
 - the `CRAFT_ANYTHING_TOOL_SERVER` setting
 - plugins that `replace` built-in tools (with the call's `_meta`)
