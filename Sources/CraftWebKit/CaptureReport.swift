@@ -4,12 +4,44 @@ import Foundation
 /// The capture folder's README.md and the Clean room view of capture.json, written the way the
 /// engine's `web_site_capture` writes them, so readers of either don't tell the browsers apart.
 enum CaptureReport {
-    /// Drop everything a visitor can't see: the page's metadata, CSS variables and breakpoints,
-    /// the stylesheets, scripts, fonts and requests it loaded, and where its pictures come from
-    /// (their sizes stay).
+    /// Drop everything a visitor can't see, as the engine's `visitor_view` does: the page's
+    /// metadata, CSS variables and breakpoints, the stylesheets, scripts, fonts and requests it
+    /// loaded, where its pictures come from (their sizes stay), its class names and element ids,
+    /// and the query strings (deployment ids, tokens) on the addresses it shows.
     static func visitorView(_ blueprint: JSONValue) -> JSONValue {
         guard var b = blueprint.object else { return blueprint }
         for k in ["meta", "breakpoints", "unreadable_stylesheets", "health"] { b.removeValue(forKey: k) }
+        // An address without its query string and fragment; anything that isn't text is left alone.
+        func bare(_ item: inout [String: JSONValue], _ key: String) {
+            guard let s = item[key]?.string else { return }
+            item[key] = .string(String(s.prefix { $0 != "?" && $0 != "#" }))
+        }
+        func each(_ key: String, _ change: (inout [String: JSONValue]) -> Void) {
+            guard let items = b[key]?.array else { return }
+            b[key] = .array(items.map { item in
+                guard var o = item.object else { return item }
+                change(&o)
+                return .object(o)
+            })
+        }
+        each("outline") { item in
+            // The element's class names and id are the page's markup, not what a visitor sees.
+            item.removeValue(forKey: "class")
+            item.removeValue(forKey: "id")
+            bare(&item, "src")
+            bare(&item, "href")
+        }
+        each("links") { bare(&$0, "href") }
+        // A form's action is an address too: its query string can carry a token.
+        each("forms") { bare(&$0, "action") }
+        // "button.btn-primary" → "button": the element, not the page's class for it.
+        if var a11y = b["a11y"]?.object, let examples = a11y["unnamed_examples"]?.array {
+            a11y["unnamed_examples"] = .array(examples.map { e in
+                guard let s = e.string else { return e }
+                return .string(String(s.prefix { $0 != "." }))
+            })
+            b["a11y"] = .object(a11y)
+        }
         if var d = b["design"]?.object {
             d.removeValue(forKey: "css_variables")
             d.removeValue(forKey: "font_faces")

@@ -40,6 +40,31 @@ private func solid(_ w: Int, _ h: Int, _ v: UInt8) -> RGBAImage {
         #expect(!md.contains("## Page health"))
     }
 
+    /// The engine's own case (website_tools.rs, #156 and #2332): markup names and tokens go, what
+    /// a visitor sees stays.
+    @Test func aVisitorSeesNoClassNamesIdsOrQueryStrings() {
+        let b: JSONValue = [
+            "url": "https://shop.test/",
+            "outline": [
+                ["tag": "img", "class": "w-full rounded-xl", "id": "hero-9f3a", "src": "https://cdn.test/hero.webp?dpl=dpl_abc123#x", "x": 0],
+                ["tag": "a", "class": "btn", "href": "https://shop.test/plans?ref=tok-secret-1", "text": "Plans"],
+            ],
+            "links": [["href": "/pricing?utm=tok-secret-2#top", "text": "Pricing"]],
+            "forms": [["action": "/checkout?token=tok-secret-3", "method": "post", "fields": [["tag": "input", "name": "email", "label": "Email"]]]],
+            "a11y": ["lang": "en", "unnamed_controls": 1, "unnamed_examples": ["button.btn-primary", "a"]],
+        ]
+        let v = CaptureReport.visitorView(b)
+        let outline = v["outline"]?.array ?? []
+        #expect(outline.count == 2 && outline.allSatisfy { $0["class"] == nil && $0["id"] == nil })
+        #expect(outline[0]["src"] == "https://cdn.test/hero.webp" && outline[0]["tag"] == "img" && outline[0]["x"] == 0)
+        #expect(outline[1]["href"] == "https://shop.test/plans" && outline[1]["text"] == "Plans")
+        #expect(v["links"] == [["href": "/pricing", "text": "Pricing"]])
+        #expect(v["forms"]?.array?.first?["action"] == "/checkout")
+        #expect(v["forms"]?.array?.first?["fields"]?.array?.first?["name"] == "email", "the form's shape stays")
+        #expect(v["a11y"]?["unnamed_examples"] == ["button", "a"] && v["a11y"]?["lang"] == "en")
+        #expect(!v.pretty().contains("tok-secret") && !v.pretty().contains("dpl_abc123"))
+    }
+
     @Test func argumentsAndAddressesAreCheckedAsTheEngineChecksThem() throws {
         #expect(throws: ToolFailure.self) { try Arguments(["url": "x", "nope": 1], allowed: ["url"]) }
         let a = try Arguments(["widths": [1440, 390]], allowed: ["widths", "max_height"])
