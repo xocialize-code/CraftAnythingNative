@@ -14,6 +14,8 @@ mkdir -p "$app/Contents/MacOS"
 for exe in CraftAnythingNative craft-anything-tool-server craft-anything-native-tools; do
     cp "$bin/$exe" "$app/Contents/MacOS/$exe"
 done
+mkdir -p "$app/Contents/Resources"
+cp "$root/Resources/AppIcon/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,6 +25,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>CraftAnythingNative</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

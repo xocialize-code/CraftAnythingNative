@@ -106,6 +106,7 @@ done
 # The engine keeps its name: it finds itself by name to start a builder's tools.
 cp Engine/bin/craft-anything-cli $APP/Contents/MacOS/craft-anything-cli
 cp Engine/bin/pin.txt $APP/Contents/Resources/engine-pin.txt
+cp Resources/AppIcon/AppIcon.icns $APP/Contents/Resources/AppIcon.icns
 engine_clone=${ENGINE_CLONE:-$root/../craft-anything}
 cp LICENSE $APP/Contents/Resources/Licenses/CraftAnythingNative-LICENSE.txt
 for f in LICENSE-MIT LICENSE-APACHE NOTICE; do
@@ -122,6 +123,7 @@ cat > $APP/Contents/Info.plist <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$build_number</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
