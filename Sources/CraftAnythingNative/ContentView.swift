@@ -38,7 +38,6 @@ struct ContentView: View {
             }
         }
         .environment(browser)
-        .onChange(of: browser.showRequests) { selection = .browser }
         .toolbar {
             ToolbarItem(placement: .status) { EngineBadge() }
             ToolbarItem(placement: .primaryAction) { ModeToolbarControl() }

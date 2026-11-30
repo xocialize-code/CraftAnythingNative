@@ -20,9 +20,6 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     var canGoBack = false
     var canGoForward = false
     var error: String?
-    /// Counts the times something asked for the browser to be shown (a website preview), so the
-    /// window switches to it.
-    var showRequests = 0
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     override init() {
@@ -60,10 +57,30 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         web.load(URLRequest(url: url))
     }
 
-    /// Open `url` and bring the browser forward in its window.
-    func show(_ url: URL) {
-        open(url)
-        showRequests += 1
+    /// What the person sees, saved in `projectFolder` for its builder to read: a picture of the
+    /// visible part of the page (`page.png`) and the page's text with its address and title
+    /// (`page.txt`), in a folder of their own under `shared/`. The paths are relative to the
+    /// project folder, where the builder works.
+    func sharePage(into projectFolder: String) async -> Result<SharedPage, BuildStartError> {
+        guard let url = web.url else { return .failure(BuildStartError(message: "No page is open.")) }
+        let stamp = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.omitted).time(includingFractionalSeconds: false).timeSeparator(.omitted))
+            .replacingOccurrences(of: "T", with: "-")
+        let relative = "shared/page-\(stamp)"
+        let dir = URL(fileURLWithPath: projectFolder).appendingPathComponent(relative)
+        do {
+            let image = try await web.takeSnapshot(configuration: nil)
+            guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+                return .failure(BuildStartError(message: "The page's picture couldn't be made."))
+            }
+            let body = (try? await web.evaluateJavaScript("document.body ? document.body.innerText : ''") as? String) ?? ""
+            let text = "Address: \(url.absoluteString)\nTitle: \(title)\n\n" + String(body.prefix(100_000))
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try png.write(to: dir.appendingPathComponent("page.png"))
+            try Data(text.utf8).write(to: dir.appendingPathComponent("page.txt"))
+        } catch {
+            return .failure(BuildStartError(message: "The page couldn't be saved: \(error.localizedDescription)"))
+        }
+        return .success(SharedPage(url: url, title: title, picture: "\(relative)/page.png", text: "\(relative)/page.txt"))
     }
 
     private func pageChanged(_ web: WKWebView) {
@@ -100,48 +117,10 @@ struct BrowserView: View {
     @State private var startError: String?
 
     var body: some View {
-        @Bindable var browser = browser
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Button("Back", systemImage: "chevron.left") { browser.web.goBack() }
-                    .disabled(!browser.canGoBack)
-                    .accessibilityIdentifier("browserBack")
-                Button("Forward", systemImage: "chevron.right") { browser.web.goForward() }
-                    .disabled(!browser.canGoForward)
-                    .accessibilityIdentifier("browserForward")
-                if browser.loading {
-                    Button("Stop", systemImage: "xmark") { browser.web.stopLoading() }.accessibilityIdentifier("browserStop")
-                } else {
-                    Button("Reload", systemImage: "arrow.clockwise") { browser.web.reload() }
-                        .disabled(browser.url == nil)
-                        .accessibilityIdentifier("browserReload")
-                }
-                TextField("Address", text: $browser.address, prompt: Text("example.com"))
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { browser.go() }
-                    .accessibilityLabel("Address")
-                    .accessibilityIdentifier("browserAddress")
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .padding(8)
+            BrowserBar()
             Divider()
-            ZStack {
-                WebViewHost(web: browser.web)
-                if browser.url == nil {
-                    ContentUnavailableView {
-                        Label("Open a website", systemImage: "globe")
-                    } description: {
-                        Text("Type an address above. Craft Anything can make a copy of the page you're on, and a website a build made opens here when you press Play.")
-                    }
-                    .background(.background)
-                }
-            }
-            if let e = browser.error {
-                Divider()
-                Text(e).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(8).textSelection(.enabled)
-                    .accessibilityIdentifier("browserError")
-            }
+            BrowserPage(empty: "Type an address above. Craft Anything can make a copy of the page you're on.")
             Divider()
             cloneBar
         }
@@ -194,6 +173,79 @@ struct BrowserView: View {
             case .failure(let e):
                 startError = e.message
             }
+        }
+    }
+}
+
+/// A page shared with a builder: its address and title, and where its picture and text were saved,
+/// relative to the project folder.
+struct SharedPage {
+    var url: URL
+    var title: String
+    var picture: String
+    var text: String
+
+    /// What the builder is told, after the person's own words.
+    func message(_ words: String) -> String {
+        let said = words.isEmpty ? "Have a look at this page." : words
+        let named = title.isEmpty ? url.absoluteString : "\(url.absoluteString) (\(title))"
+        return "\(said)\n\nI'm sharing the page I'm looking at in Craft Anything's browser: \(named). What I see is pictured in \(picture), and the page's text is in \(text), in the project folder."
+    }
+}
+
+/// Back, forward, reload or stop, and the address.
+struct BrowserBar: View {
+    @Environment(BrowserModel.self) private var browser
+
+    var body: some View {
+        @Bindable var browser = browser
+        HStack(spacing: 6) {
+            Button("Back", systemImage: "chevron.left") { browser.web.goBack() }
+                .disabled(!browser.canGoBack)
+                .accessibilityIdentifier("browserBack")
+            Button("Forward", systemImage: "chevron.right") { browser.web.goForward() }
+                .disabled(!browser.canGoForward)
+                .accessibilityIdentifier("browserForward")
+            if browser.loading {
+                Button("Stop", systemImage: "xmark") { browser.web.stopLoading() }.accessibilityIdentifier("browserStop")
+            } else {
+                Button("Reload", systemImage: "arrow.clockwise") { browser.web.reload() }
+                    .disabled(browser.url == nil)
+                    .accessibilityIdentifier("browserReload")
+            }
+            TextField("Address", text: $browser.address, prompt: Text("example.com"))
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { browser.go() }
+                .accessibilityLabel("Address")
+                .accessibilityIdentifier("browserAddress")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .padding(8)
+    }
+}
+
+/// The page, what to do when none is open (`empty`), and why a page didn't load.
+struct BrowserPage: View {
+    @Environment(BrowserModel.self) private var browser
+    let empty: String
+
+    var body: some View {
+        ZStack {
+            WebViewHost(web: browser.web)
+            if browser.url == nil {
+                ContentUnavailableView {
+                    Label("Open a website", systemImage: "globe")
+                } description: {
+                    Text(empty)
+                }
+                .background(.background)
+            }
+        }
+        if let e = browser.error {
+            Divider()
+            Text(e).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(8).textSelection(.enabled)
+                .accessibilityIdentifier("browserError")
         }
     }
 }

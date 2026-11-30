@@ -95,8 +95,12 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
   - New Build: the request, the original (none, a website, or an app or file), the stack, and the number of
     rounds.
   - Projects: status, the conversation, questions to answer, checks, and the latest screenshot. From here you can
-    send a note or a follow-up, stop the build, play the result, or show it in Finder. Play shows a website a build
-    made in the Browser (`project_preview`, served on this computer); an app or game is started (`project_play`).
+    send a note or a follow-up, stop the build, play the result, or show it in Finder. The right panel swaps between
+    the project's details and the window's browser. Play shows a website a build made there (`project_preview`,
+    served on this computer); an app or game is started (`project_play`). Send Page to Builder saves what the
+    browser shows in the project (`shared/page-<time>/page.png`, a picture of the visible part, WebGL included, and
+    `page.txt`, its address, title and text) and sends the builder a note naming both, with the person's words: as
+    a note to a running build, or as a follow-up, after approval.
   - Browser: a WebKit view with an address field, back, forward and reload, for looking at a website and cloning
     the page it's on with a prompt (`rebuild_start` with the page's address as the original). One per window, with
     a private data store and light pages, like the engine's own browser, which studies a site signed out.

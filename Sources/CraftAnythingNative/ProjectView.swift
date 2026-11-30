@@ -9,6 +9,10 @@ struct ProjectView: View {
     @State private var model: ProjectModel
     @State private var message = ""
     @State private var busy = false
+    /// What the right panel shows: the project's details, or the window's browser.
+    @State private var panel = Panel.details
+    @State private var shareNote = ""
+    @State private var sharing = false
 
     init(folder: String) {
         _model = State(initialValue: ProjectModel(folder: folder))
@@ -24,16 +28,34 @@ struct ProjectView: View {
                 composer
             }
             .frame(minWidth: 420)
-            side
-                .frame(minWidth: 260, idealWidth: 320, maxWidth: 420)
+            VStack(spacing: 0) {
+                Picker("Show", selection: $panel) {
+                    ForEach(Panel.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(8)
+                .accessibilityIdentifier("projectPanel")
+                Divider()
+                switch panel {
+                case .details: side
+                case .browser: browserPane
+                }
+            }
+            .frame(minWidth: 280, idealWidth: 360)
         }
         .navigationTitle(model.name.isEmpty ? "Project" : model.name)
         .toolbar {
             ToolbarItemGroup {
                 Button("Play", systemImage: "play.fill") {
-                    act { if let site = await model.play(engine: engine) { browser.show(site) } }
+                    act {
+                        if let site = await model.play(engine: engine) {
+                            browser.open(site)
+                            panel = .browser
+                        }
+                    }
                 }
-                    .help("Start the app or game it built, or show the website it built in the browser")
+                    .help("Start the app or game it built, or show the website it built in the panel's browser")
                     .accessibilityIdentifier("play")
                 Button("Stop Build", systemImage: "stop.fill") { act { await model.stop(engine: engine) } }
                     .disabled(!model.running && model.queued == nil)
@@ -96,6 +118,53 @@ struct ProjectView: View {
                 .disabled(busy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(12)
+    }
+
+    /// The browser, and a note to send the builder with the page it shows.
+    private var browserPane: some View {
+        VStack(spacing: 0) {
+            BrowserBar()
+            Divider()
+            BrowserPage(empty: "Type an address above, or press Play to see the website this project built. You can then send the builder the page you're on, with a note.")
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    TextField("What should the builder see here?", text: $shareNote, prompt: Text("Make the header look like this"), axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(1...3)
+                        .onSubmit(sharePage)
+                        .accessibilityLabel("What should the builder see here?")
+                        .accessibilityIdentifier("shareNote")
+                    if sharing { ProgressView().controlSize(.small) }
+                    Button("Send Page to Builder", action: sharePage)
+                        .disabled(sharing || busy || browser.url == nil)
+                        .accessibilityIdentifier("sharePage")
+                }
+                Text(model.running
+                     ? "The builder gets the page's address, a picture of what you see and its text, with your note."
+                     : "Starts a change with the page's address, a picture of what you see and its text, and your note.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(8)
+        }
+    }
+
+    private func sharePage() {
+        guard !sharing else { return }
+        let words = shareNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        sharing = true
+        Task {
+            switch await browser.sharePage(into: model.folder) {
+            case .success(let page):
+                shareNote = ""
+                await model.send(page.message(words), engine: engine)
+            case .failure(let e):
+                model.lastError = e.message
+            }
+            sharing = false
+            await engine.refreshProjects()
+        }
     }
 
     private var side: some View {
@@ -203,6 +272,13 @@ private struct ConversationRow: View {
                 .lineLimit(4)
         }
     }
+}
+
+/// The views the project's right panel swaps between.
+private enum Panel: String, CaseIterable, Identifiable {
+    case details = "Details"
+    case browser = "Browser"
+    var id: String { rawValue }
 }
 
 /// The tool calls of one stretch of the builder's work, folded to a line.
