@@ -95,7 +95,11 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
   - New Build: the request, the original (none, a website, or an app or file), the stack, and the number of
     rounds.
   - Projects: status, the conversation, questions to answer, checks, and the latest screenshot. From here you can
-    send a note or a follow-up, stop the build, play the result, or show it in Finder.
+    send a note or a follow-up, stop the build, play the result, or show it in Finder. Play shows a website a build
+    made in the Browser (`project_preview`, served on this computer); an app or game is started (`project_play`).
+  - Browser: a WebKit view with an address field, back, forward and reload, for looking at a website and cloning
+    the page it's on with a prompt (`rebuild_start` with the page's address as the original). One per window, with
+    a private data store and light pages, like the engine's own browser, which studies a site signed out.
   - A tool browser with a form for each tool, built from its schema.
   - A sheet for approvals posted to the app's inbox.
   - Clean room or Deep: a switch in the toolbar, in Settings and in New Build. They all set the engine's saved

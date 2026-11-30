@@ -164,25 +164,19 @@ struct NewBuildView: View {
 
     private func start() {
         guard let target else { return }
-        var args: [String: JSONValue] = [
-            "request": .string(request.trimmingCharacters(in: .whitespacesAndNewlines)),
-            "target": .string(target),
-            "rounds": .number(Double(rounds)),
-        ]
-        if !stack.isEmpty { args["build_with"] = .string(stack) }
-        if mayBeGame && generateAssets { args["generate_assets"] = .bool(true) }
         starting = true
         error = nil
         Task {
-            // The engine waits for the person's approval (in the app's inbox) before it starts.
-            let r = await engine.call("rebuild_start", .object(args), timeout: .seconds(45 * 60))
+            let r = await engine.startBuild(
+                request: request.trimmingCharacters(in: .whitespacesAndNewlines), target: target, stack: stack, rounds: rounds,
+                generateAssets: mayBeGame && generateAssets)
             starting = false
-            if let folder = r.result?["project"]?.string {
-                await engine.refreshProjects()
+            switch r {
+            case .success(let folder):
                 request = ""
                 selection = .project(folder)
-            } else {
-                error = r.errorMessage ?? "The engine didn't say which project it started."
+            case .failure(let e):
+                error = e.message
             }
         }
     }

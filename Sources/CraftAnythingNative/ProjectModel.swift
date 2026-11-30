@@ -172,8 +172,21 @@ final class ProjectModel {
         await refresh(engine)
     }
 
-    func play(engine: EngineModel) async {
+    /// Start what the project built. A website is served on this computer instead, and its address
+    /// returned for the app's browser; an app or game is started, and nil returned.
+    func play(engine: EngineModel) async -> URL? {
+        let preview = await engine.call("project_preview", ["project": .string(folder), "wait": false])
+        if let address = preview.result?["url"]?.string, let url = URL(string: address) {
+            failed(nil)
+            return url
+        }
+        // No website built: it's an app or a game (or nothing yet, which project_play says).
+        guard preview.errorCode == "not_found" else {
+            failed(preview)
+            return nil
+        }
         failed(await engine.call("project_play", ["project": .string(folder)], timeout: .seconds(45 * 60)))
+        return nil
     }
 
     /// Keep what a call said when it failed, and whether Clean room was the reason.

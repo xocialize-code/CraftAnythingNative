@@ -25,6 +25,7 @@ struct LaunchOptions {
             case "--section":
                 switch it.next() {
                 case "tools": o.section = .tools
+                case "browser": o.section = .browser
                 case let p? where p.hasPrefix("/"): o.section = .project(p)
                 default: o.section = .newBuild
                 }

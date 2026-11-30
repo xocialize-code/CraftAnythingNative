@@ -10,11 +10,12 @@ Build the bundle first (`Tools/make-app.sh`), then run it from a Claude session 
 `checklist` tool) or the shell:
 
 ```bash
-appprobe checklist scenario=Docs/hand-test/SMOKE.scenario.md
-appprobe checklist scenario=Docs/hand-test/SMOKE.scenario.md rows=3
+appprobe checklist scenario=Docs/hand-test/SMOKE.scenario.md launch=$PWD/.build/CraftAnythingNative.app
+appprobe checklist scenario=Docs/hand-test/SMOKE.scenario.md launch=$PWD/.build/CraftAnythingNative.app rows=3
 ```
 
-`launch:` is relative to the folder the run starts in (the repository's root). The development bundle has no engine
+The MCP tool reads `launch:` from the folder the run starts in (the repository's root); the command line reads it
+from the scenario's folder, so it's given in full there. The development bundle has no engine
 inside it, so the app finds `Engine/bin/craft-anything-cli` from there; pass `launch=` for a release bundle, which
 carries its own.
 
@@ -70,6 +71,19 @@ fresh: true
   act id=runTool action=press
   until find("id=toolResult").count == 1 timeout=20000
   expect find("id=toolResult").0.name matches "\"clean_room\" : true"  # the engine's own answer: a new session is in Clean room
+  ```
+
+## Browser
+
+- [ ] The browser takes an address, and Clone waits for a page on the web.
+  ```steps
+  until find("id=engineBadge").0.name matches "^Engine " timeout=30000
+  act id=sidebar.browser action=press
+  until find("id=browserAddress").count == 1
+  expect find("id=cloneSite enabled=false").count == 1  # nothing open, nothing to clone
+  act id=browserAddress action=set_value value="not an address" commit=return
+  until find("id=browserError").count == 1  # it says so instead of searching
+  # A website is never opened here: that needs the network, and Clone would start a coding agent.
   ```
 
 ## Clean room and Deep mode

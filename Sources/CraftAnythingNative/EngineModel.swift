@@ -141,6 +141,25 @@ final class EngineModel {
         }
     }
 
+    /// Start a new build (`rebuild_start`) and list it: the new project's folder, or why it didn't
+    /// start. `target` is a website's address, an app's or file's path, or "-" for none. The engine
+    /// waits for the person's approval, in the app's inbox, before it starts.
+    func startBuild(request: String, target: String, stack: String = "", rounds: Int = 2, generateAssets: Bool = false) async -> Result<String, BuildStartError> {
+        var args: [String: JSONValue] = [
+            "request": .string(request),
+            "target": .string(target),
+            "rounds": .number(Double(rounds)),
+        ]
+        if !stack.isEmpty { args["build_with"] = .string(stack) }
+        if generateAssets { args["generate_assets"] = .bool(true) }
+        let r = await call("rebuild_start", .object(args), timeout: .seconds(45 * 60))
+        guard let folder = r.result?["project"]?.string else {
+            return .failure(BuildStartError(message: r.errorMessage ?? "The engine didn't say which project it started."))
+        }
+        await refreshProjects()
+        return .success(folder)
+    }
+
     /// Re-read the mode, Ghidra and the asset settings from the engine.
     func refreshSettings() async {
         async let session = call("core_session_show")
@@ -283,4 +302,9 @@ final class EngineModel {
     static func failure(_ message: String) -> ToolResult {
         ToolResult(json: ["isError": true, "content": [["type": "text", "text": .string(JSONValue.object(["error": ["message": .string(message)]]).compact())]]])
     }
+}
+
+/// Why a build didn't start, as the engine said it.
+struct BuildStartError: Error {
+    var message: String
 }

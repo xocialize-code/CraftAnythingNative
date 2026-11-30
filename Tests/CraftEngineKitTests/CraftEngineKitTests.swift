@@ -545,3 +545,27 @@ private final class MESStandIn: Sendable {
 
     func stop() { process.terminate() }
 }
+
+@Suite struct BrowserAddressTests {
+    @Test func aTypedAddressOpensTheRightPage() {
+        let opened = { (typed: String) in BrowserAddress.url(from: typed)?.absoluteString }
+        #expect(opened("example.com") == "https://example.com")
+        #expect(opened("  example.com/about?x=1 ") == "https://example.com/about?x=1", "trimmed, path kept")
+        #expect(opened("http://example.com") == "http://example.com", "a scheme is kept")
+        #expect(opened("localhost:5173/recipes/a") == "http://localhost:5173/recipes/a", "this computer's servers over http")
+        #expect(opened("127.0.0.1:8080") == "http://127.0.0.1:8080")
+        #expect(opened("example.com:8443") == "https://example.com:8443", "a port isn't a scheme")
+        for notAnAddress in ["", "recipes", "vue tutorial", "file:///etc/hosts", "javascript:alert(1)", "ftp://example.com", ".com"] {
+            #expect(opened(notAnAddress) == nil, "\(notAnAddress)")
+        }
+    }
+
+    @Test func onlyPagesOnTheWebCanBeCloned() {
+        #expect(BrowserAddress.canClone(URL(string: "https://example.com/pricing")))
+        #expect(BrowserAddress.canClone(URL(string: "http://example.com")))
+        #expect(!BrowserAddress.canClone(URL(string: "http://127.0.0.1:52011/")), "a preview of a build")
+        #expect(!BrowserAddress.canClone(URL(string: "http://localhost:3000")))
+        #expect(!BrowserAddress.canClone(URL(string: "about:blank")))
+        #expect(!BrowserAddress.canClone(nil))
+    }
+}

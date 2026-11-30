@@ -5,11 +5,14 @@ enum SidebarItem: Hashable {
     case newBuild
     case project(String)
     case tools
+    case browser
 }
 
 struct ContentView: View {
     @Environment(EngineModel.self) private var engine
     @State private var selection: SidebarItem?
+    /// One browser per window: a web view can only be in one window.
+    @State private var browser = BrowserModel()
 
     init(initial: SidebarItem) {
         _selection = State(initialValue: initial)
@@ -30,9 +33,12 @@ struct ContentView: View {
                 case .newBuild: NewBuildView(selection: $selection)
                 case .project(let folder): ProjectView(folder: folder).id(folder)
                 case .tools: ToolsView()
+                case .browser: BrowserView(selection: $selection)
                 }
             }
         }
+        .environment(browser)
+        .onChange(of: browser.showRequests) { selection = .browser }
         .toolbar {
             ToolbarItem(placement: .status) { EngineBadge() }
             ToolbarItem(placement: .primaryAction) { ModeToolbarControl() }
@@ -56,6 +62,9 @@ private struct Sidebar: View {
                 Label("Tools", systemImage: "wrench.and.screwdriver").tag(SidebarItem.tools)
                     .accessibilityIdentifier("sidebar.tools")
                     .accessibilityAction { selection = .tools }
+                Label("Browser", systemImage: "globe").tag(SidebarItem.browser)
+                    .accessibilityIdentifier("sidebar.browser")
+                    .accessibilityAction { selection = .browser }
             }
             Section("Projects") {
                 if engine.projects.isEmpty {

@@ -5,6 +5,7 @@ import SwiftUI
 /// One project: where its build stands, what it's asking, its latest picture and its conversation.
 struct ProjectView: View {
     @Environment(EngineModel.self) private var engine
+    @Environment(BrowserModel.self) private var browser
     @State private var model: ProjectModel
     @State private var message = ""
     @State private var busy = false
@@ -29,8 +30,10 @@ struct ProjectView: View {
         .navigationTitle(model.name.isEmpty ? "Project" : model.name)
         .toolbar {
             ToolbarItemGroup {
-                Button("Play", systemImage: "play.fill") { act { await model.play(engine: engine) } }
-                    .help("Start the app or game it built")
+                Button("Play", systemImage: "play.fill") {
+                    act { if let site = await model.play(engine: engine) { browser.show(site) } }
+                }
+                    .help("Start the app or game it built, or show the website it built in the browser")
                     .accessibilityIdentifier("play")
                 Button("Stop Build", systemImage: "stop.fill") { act { await model.stop(engine: engine) } }
                     .disabled(!model.running && model.queued == nil)
