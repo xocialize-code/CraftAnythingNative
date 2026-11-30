@@ -189,6 +189,13 @@ final class ProjectModel {
         return nil
     }
 
+    /// The address the website this project built is served at on this computer; nil when it
+    /// built no website (yet). Says nothing when there's none.
+    func preview(engine: EngineModel) async -> URL? {
+        let r = await engine.call("project_preview", ["project": .string(folder), "wait": false])
+        return r.result?["url"]?.string.flatMap(URL.init(string:))
+    }
+
     /// Keep what a call said when it failed, and whether Clean room was the reason.
     private func failed(_ r: ToolResult?) {
         lastError = r?.errorMessage

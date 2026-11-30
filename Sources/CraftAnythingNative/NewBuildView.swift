@@ -23,6 +23,7 @@ struct NewBuildView: View {
     }
 
     @Environment(EngineModel.self) private var engine
+    @Environment(BrowserModel.self) private var browser
     @Binding var selection: SidebarItem?
     @State private var request = ""
     @State private var original = Original.none
@@ -166,6 +167,10 @@ struct NewBuildView: View {
         guard let target else { return }
         starting = true
         error = nil
+        // A website original opens in the browser at once, and beside the build's conversation once
+        // it's started: the person looks at it while it's studied and built.
+        let site = original == .website ? BrowserAddress.url(from: target) : nil
+        if let site { browser.open(site) }
         Task {
             let r = await engine.startBuild(
                 request: request.trimmingCharacters(in: .whitespacesAndNewlines), target: target, stack: stack, rounds: rounds,
@@ -174,6 +179,7 @@ struct NewBuildView: View {
             switch r {
             case .success(let folder):
                 request = ""
+                if site != nil { browser.panelRequest = folder }
                 selection = .project(folder)
             case .failure(let e):
                 error = e.message

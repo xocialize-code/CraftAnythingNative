@@ -100,7 +100,20 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
     served on this computer); an app or game is started (`project_play`). Send Page to Builder saves what the
     browser shows in the project (`shared/page-<time>/page.png`, a picture of the visible part, WebGL included, and
     `page.txt`, its address, title and text) and sends the builder a note naming both, with the person's words: as
-    a note to a running build, or as a follow-up, after approval.
+    a note to a running build, or as a follow-up, after approval. A build of a website original opens the
+    original in the panel's browser as it starts, and a website build that finishes opens its result there, to
+    iterate on (the page it was on, reloaded, when the browser is already on the build's site; a page the builder
+    showed during the build stays).
+  - Builders see the panel's browser too: the tool server (`craft-anything-tool-server`, which stands in front of
+    the engine for every agent) adds two tools of the app's own to the engine's list, in Clean room and Deep alike.
+    `person_browser_view` returns what the person is looking at (address, title, viewport, scroll, selected text,
+    paged visible text, and a picture saved in the project's `shared/`), and `person_browser_show` opens an
+    address there for the person and waits for it to load. A page of the build's own website (a path such as
+    `/about`, or an address on this computer) is served by the app's engine at the same path, since a preview a
+    builder starts itself stops when its turn ends. They reach the app over a Unix socket only this user
+    can open (`BrowserBridge`: `~/Library/Application Support/CraftAnythingNative/browser.sock`, or
+    `CRAFT_ANYTHING_BROWSER_SOCKET`, which the app sets for its engine); with the app closed, they say so. The
+    engine never sees these calls, so they need no approval and leave no evidence.
   - Browser: a WebKit view with an address field, back, forward and reload, for looking at a website and cloning
     the page it's on with a prompt (`rebuild_start` with the page's address as the original). One per window, with
     a private data store and light pages, like the engine's own browser, which studies a site signed out.

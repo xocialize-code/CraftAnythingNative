@@ -86,10 +86,14 @@ final class EngineModel {
     private var progressWatch: String?
     private var watchers: [Task<Void, Never>] = []
 
-    init(inboxDir: URL, configDir: URL? = nil) {
+    /// Where the app answers builders about its browser (`BrowserBridge`); the engine passes it on.
+    let browserSocket: String
+
+    init(inboxDir: URL, configDir: URL? = nil, browserSocket: String = BrowserBridge.defaultPath) {
         try? FileManager.default.createDirectory(at: inboxDir, withIntermediateDirectories: true)
         inbox = Inbox(directory: inboxDir)
         self.configDir = configDir
+        self.browserSocket = browserSocket
     }
 
     /// Start the engine (stopping a running one first) and load its tools and projects.
@@ -105,6 +109,7 @@ final class EngineModel {
         // Builders the engine starts reach it through our tool server, where native tools answer.
         var env = EngineLocator.environment(engine: engine, toolServer: EngineLocator.findToolServer())
         if let configDir { env["CRAFT_ANYTHING_CONFIG_DIR"] = configDir.path }
+        env[BrowserBridge.environmentKey] = browserSocket
         let client = MCPClient(executable: engine, arguments: ["mcp", "--all-tools", "--inbox", inbox.directory.path], environment: env)
         do {
             try await client.start()

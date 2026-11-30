@@ -66,11 +66,14 @@ struct CraftAnythingNativeApp: App {
             let temp = options.checkFolder ?? fm.temporaryDirectory.appendingPathComponent("CraftAnythingNative-check-\(UUID().uuidString)")
             let config = temp.appendingPathComponent("config")
             Self.keepProjects(in: temp.appendingPathComponent("projects"), config: config)
-            _engine = State(initialValue: EngineModel(inboxDir: temp.appendingPathComponent("inbox"), configDir: config))
+            // A check's own socket, short enough for one (a temp folder's path can be too long).
+            let socket = "/tmp/craft-anything-browser-\(getpid()).sock"
+            _engine = State(initialValue: EngineModel(inboxDir: temp.appendingPathComponent("inbox"), configDir: config, browserSocket: socket))
         } else {
             let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
             _engine = State(initialValue: EngineModel(inboxDir: support.appendingPathComponent("CraftAnythingNative/inbox")))
         }
+        BrowserRegistry.shared.listen(at: engine.browserSocket)
         // Run straight from .build (not a bundled .app), the window and menu bar need this.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApp.activate()
@@ -97,6 +100,7 @@ struct CraftAnythingNativeApp: App {
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
                     delegate.engine = engine
+                    BrowserRegistry.shared.engine = engine
                     await engine.start()
                     if let file = options.screenshot { await Screenshot.saveAndQuit(to: file, engine: engine) }
                 }

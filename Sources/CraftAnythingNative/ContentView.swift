@@ -6,6 +6,11 @@ enum SidebarItem: Hashable {
     case project(String)
     case tools
     case browser
+
+    /// The project's folder, when it's a project.
+    var project: String? {
+        if case .project(let folder) = self { folder } else { nil }
+    }
 }
 
 struct ContentView: View {
@@ -38,6 +43,9 @@ struct ContentView: View {
             }
         }
         .environment(browser)
+        .onAppear { BrowserRegistry.shared.note(browser, project: selection?.project) }
+        .onChange(of: selection) { BrowserRegistry.shared.note(browser, project: selection?.project) }
+        .onChange(of: browser.url) { BrowserRegistry.shared.note(browser, project: selection?.project) }
         .toolbar {
             ToolbarItem(placement: .status) { EngineBadge() }
             ToolbarItem(placement: .primaryAction) { ModeToolbarControl() }

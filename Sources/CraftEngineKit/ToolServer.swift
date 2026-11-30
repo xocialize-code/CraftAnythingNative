@@ -6,6 +6,8 @@ public protocol NativeTool: Sendable {
     var name: String { get }
     /// One line for `tools/list`.
     var description: String { get }
+    /// Its arguments' JSON schema, for a tool `tools/list` offers (see `ToolServer`'s `extra`).
+    var inputSchema: JSONValue { get }
     /// The `tools/call` result: `content`, and `structuredContent` / `isError` as the engine sends
     /// them. `meta` is the request's `_meta` (the engine sends `clean_room` with a replaced tool).
     func call(_ arguments: JSONValue, meta: JSONValue) async -> JSONValue
@@ -13,11 +15,14 @@ public protocol NativeTool: Sendable {
 
 extension NativeTool {
     public var description: String { "" }
+    public var inputSchema: JSONValue { ["type": "object"] }
 }
 
 /// An MCP server on stdio that stands in front of the pinned engine (`craft-anything-cli mcp …`).
 /// Every line passes through unchanged, both ways, except a `tools/call` for a tool in `native`,
-/// which is answered here (and its `notifications/cancelled` with it). The engine starts agents
+/// which is answered here (and its `notifications/cancelled` with it), and the engine's answers to
+/// `tools/list`, which get the `extra` tools added: tools of the app's own that the engine doesn't
+/// have, offered to agents beside its tools and answered here. The engine starts agents
 /// with this as their tool server when `CRAFT_ANYTHING_TOOL_SERVER` names it.
 public final class ToolServer: Sendable {
     public typealias Log = @Sendable (String) -> Void
@@ -26,14 +31,21 @@ public final class ToolServer: Sendable {
     private let arguments: [String]
     private let environment: [String: String]
     private let native: [String: any NativeTool]
+    private let extra: [any NativeTool]
+    /// The ids of `tools/list` requests on their way to the engine, whose answers get `extra`.
+    private let listing = OSAllocatedUnfairLock(initialState: Set<String>())
     private let log: Log
     private let running = OSAllocatedUnfairLock(initialState: [String: Task<Void, Never>]())
 
-    public init(engine: URL, arguments: [String], environment: [String: String], native: [any NativeTool] = [], log: @escaping Log = { _ in }) {
+    public init(
+        engine: URL, arguments: [String], environment: [String: String], native: [any NativeTool] = [], extra: [any NativeTool] = [],
+        log: @escaping Log = { _ in }
+    ) {
         self.engine = engine
         self.arguments = arguments
         self.environment = environment
-        self.native = Dictionary(native.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        self.extra = extra
+        self.native = Dictionary((native + extra).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         self.log = log
     }
 
@@ -61,11 +73,14 @@ public final class ToolServer: Sendable {
         let engineIn = LineWriter(toEngine.fileHandleForWriting)
 
         let replies = Task {
-            for await line in LineSplitter.stream(from: fromEngine.fileHandleForReading) { await out.write(line) }
+            for await line in LineSplitter.stream(from: fromEngine.fileHandleForReading) { await out.write(self.withExtra(line)) }
         }
         let requests = Task {
             for await line in LineSplitter.stream(from: input) {
-                if !(await self.answer(line, out: out)) { await engineIn.write(line) }
+                if !(await self.answer(line, out: out)) {
+                    self.noteListing(line)
+                    await engineIn.write(line)
+                }
             }
             await engineIn.close()
         }
@@ -78,6 +93,29 @@ public final class ToolServer: Sendable {
         running.withLock { $0.values.forEach { $0.cancel() } }
         log("engine exited \(status)")
         return status
+    }
+
+    /// The engine's answer to a `tools/list` this server passed on, with the extra tools added;
+    /// any other line as it is.
+    func withExtra(_ line: String) -> String {
+        guard !extra.isEmpty, line.contains("\"tools\""), let msg = JSONValue.parse(line), let id = msg["id"],
+              listing.withLock({ $0.remove(id.compact()) }) != nil,
+              case .object(var result) = msg["result"] ?? .null, case .array(var tools) = result["tools"] ?? .null
+        else { return line }
+        let names = Set(tools.compactMap { $0["name"]?.string })
+        tools += extra.filter { !names.contains($0.name) }.map { t in
+            JSONValue.object(["name": .string(t.name), "description": .string(t.description), "inputSchema": t.inputSchema])
+        }
+        result["tools"] = .array(tools)
+        guard case .object(var whole) = msg else { return line }
+        whole["result"] = .object(result)
+        return JSONValue.object(whole).compact()
+    }
+
+    /// Note a `tools/list` request passing to the engine, so its answer gets the extra tools.
+    func noteListing(_ line: String) {
+        guard !extra.isEmpty, line.contains("tools/list"), let msg = JSONValue.parse(line), msg["method"]?.string == "tools/list", let id = msg["id"] else { return }
+        listing.withLock { _ = $0.insert(id.compact()) }
     }
 
     /// Answer `line` here when it's a call to a native tool or cancels one; false to pass it on.

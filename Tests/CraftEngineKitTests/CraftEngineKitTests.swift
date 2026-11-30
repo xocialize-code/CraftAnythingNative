@@ -14,6 +14,7 @@ private let standIn = #"""
         *'"method":"notifications/initialized"'*) printf '{"jsonrpc":"2.0","method":"notifications/message","params":{"text":"hello"}}\n' ;;
         *'"method":"notifications/cancelled"'*) ;;
         *'"method":"slow"'*) ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"core_session_show"}]}}\n' "$id" ;;
         *'"method":"bad"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Unknown method"}}\n' "$id" ;;
         *'"method":"quit"'*) echo "bye from stderr" >&2; exit 3 ;;
         *) printf '{"jsonrpc":"2.0","id":%s,"result":{"echo":true}}\n' "$id" ;;
@@ -260,6 +261,43 @@ private struct EchoTool: NativeTool {
         #expect(try await run.value == 0)
         #expect(calls.withLock { $0 }.contains("call core_session_show"))
         #expect(calls.withLock { $0 }.contains("call native_echo (native)"))
+    }
+
+    @Test func offersTheAppsOwnToolsBesideTheEngines() async throws {
+        let script = try tempDir().appendingPathComponent("stand-in.sh")
+        try standIn.write(to: script, atomically: true, encoding: .utf8)
+        let server = ToolServer(engine: URL(fileURLWithPath: "/bin/sh"), arguments: [script.path], environment: [:], extra: [EchoTool()])
+        let input = Pipe(), output = Pipe()
+        let run = Task { try await server.run(input: input.fileHandleForReading, output: output.fileHandleForWriting) }
+        var replies = LineSplitter.stream(from: output.fileHandleForReading).makeAsyncIterator()
+        func send(_ m: JSONValue) throws { try input.fileHandleForWriting.write(contentsOf: Data((m.compact() + "\n").utf8)) }
+
+        try send(["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
+        let names = JSONValue.parse(await replies.next() ?? "")?["result"]?["tools"]?.array?.compactMap { $0["name"]?.string }
+        #expect(names == ["core_session_show", "native_echo"], "the engine's tools, then the app's")
+        try send(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "native_echo", "arguments": ["x": 2]]])
+        #expect(JSONValue.parse(await replies.next() ?? "")?["result"]?["structuredContent"]?["result"]?["x"]?.int == 2, "and answers them")
+        // Another answer that happens to hold "tools" is left alone.
+        try send(["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "core_session_show", "arguments": ["tools": 1]]])
+        #expect(JSONValue.parse(await replies.next() ?? "")?["result"]?["echo"]?.bool == true)
+        try input.fileHandleForWriting.close()
+        _ = try await run.value
+    }
+}
+
+@Suite struct BrowserBridgeTests {
+    @Test func aRequestReachesTheAppAndItsAnswerComesBack() async throws {
+        // A socket's path must be short: under /tmp, not the test's temp folder.
+        let path = "/tmp/cab-test-\(getpid()).sock"
+        let server = BrowserBridgeServer(path: path) { request in ["op": request["op"] ?? .null, "ok": true] }
+        try server.start()
+        defer { server.stop() }
+        let reply = await BrowserBridge.send(["op": "page"], to: path)
+        #expect(reply?["op"]?.string == "page" && reply?["ok"]?.bool == true)
+        server.stop()
+        #expect(await BrowserBridge.send(["op": "page"], to: path) == nil, "no app listening is nil, not a hang")
+        #expect(BrowserBridge.path(in: [BrowserBridge.environmentKey: "/x.sock"]) == "/x.sock")
+        #expect(BrowserBridge.path(in: [:]).hasSuffix("CraftAnythingNative/browser.sock"))
     }
 }
 

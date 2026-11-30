@@ -13,6 +13,8 @@ struct ProjectView: View {
     @State private var panel = Panel.details
     @State private var shareNote = ""
     @State private var sharing = false
+    /// When the build that's running now started, as this screen saw it.
+    @State private var runStarted: Date?
 
     init(folder: String) {
         _model = State(initialValue: ProjectModel(folder: folder))
@@ -66,6 +68,28 @@ struct ProjectView: View {
             }
         }
         .task { await model.follow(engine) }
+        // Something asked for this project's browser (a website original, a page a builder opened).
+        .onChange(of: browser.panelRequest, initial: true) {
+            if browser.panelRequest == model.folder {
+                panel = .browser
+                browser.panelRequest = nil
+            }
+        }
+        // A build that just finished, of a website: put the result in front of the person.
+        .onChange(of: model.running) { was, now in
+            if now && !was { runStarted = .now }
+            guard was && !now else { return }
+            // A page the builder showed during this build stays; it's what it wants the person to see.
+            // (A build already running when this screen opened counts from half an hour back.)
+            let started = runStarted ?? .now.addingTimeInterval(-30 * 60)
+            if let shown = browser.builderShowedAt, shown >= started { return }
+            Task {
+                if let site = await model.preview(engine: engine) {
+                    browser.present(site)
+                    panel = .browser
+                }
+            }
+        }
     }
 
     private var header: some View {

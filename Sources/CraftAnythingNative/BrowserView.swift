@@ -20,6 +20,12 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     var canGoBack = false
     var canGoForward = false
     var error: String?
+    /// A project whose right panel should show the browser when it's on screen (a website original,
+    /// a finished web build, a page a builder opened).
+    var panelRequest: String?
+    /// When a builder last put a page in front of the person (person_browser_show), so a finished
+    /// build doesn't replace it with its front page.
+    @ObservationIgnored var builderShowedAt: Date?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     override init() {
@@ -55,6 +61,41 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         error = nil
         address = url.absoluteString
         web.load(URLRequest(url: url))
+    }
+
+    /// Open `url` and wait (up to `timeout`) for it to load: nil when it did, else why not.
+    func openAndWait(_ url: URL, timeout: Duration = .seconds(20)) async -> String? {
+        open(url)
+        let deadline = ContinuousClock.now + timeout
+        try? await Task.sleep(for: .milliseconds(200))
+        while loading && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if let error { return error }
+        return loading ? "The page was still loading after \(timeout)." : nil
+    }
+
+    /// Where the person is on the page: the viewport, how far they've scrolled, and what they've
+    /// selected.
+    /// Show what a finished build made at `site`: the same page again when the browser is already on
+    /// the build's site (reloaded, for the new build), else its front page.
+    func present(_ site: URL) {
+        if let here = url, here.scheme == site.scheme, here.host == site.host, here.port == site.port {
+            web.reload()
+        } else {
+            open(site)
+        }
+    }
+
+    func viewState() async -> [String: JSONValue] {
+        let script = "JSON.stringify({w: innerWidth, h: innerHeight, x: scrollX, y: scrollY, ph: document.documentElement.scrollHeight, sel: String(getSelection() || '')})"
+        guard let json = try? await web.evaluateJavaScript(script) as? String, let v = JSONValue.parse(json) else { return [:] }
+        var state: [String: JSONValue] = [
+            "viewport": ["width": v["w"] ?? .null, "height": v["h"] ?? .null],
+            "scroll": ["x": v["x"] ?? .null, "y": v["y"] ?? .null, "page_height": v["ph"] ?? .null],
+        ]
+        if let sel = v["sel"]?.string, !sel.isEmpty { state["selected_text"] = .string(String(sel.prefix(4_000))) }
+        return state
     }
 
     /// What the person sees, saved in `projectFolder` for its builder to read: a picture of the
