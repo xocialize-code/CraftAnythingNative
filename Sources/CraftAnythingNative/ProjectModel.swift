@@ -149,7 +149,8 @@ final class ProjectModel {
         if let c = a.choice { args["choice"] = .string(c) }
         if let t = a.text, !t.isEmpty { args["text"] = .string(t) }
         if let allow = a.allow { args["allow"] = .bool(allow) }
-        let r = await engine.call("project_inbox_answer", .object(args))
+        // As the person: the engine lets no MCP client answer an approval.
+        let r = await engine.callAsPerson("project_inbox_answer", .object(args))
         failed(r)
         await refresh(engine)
     }

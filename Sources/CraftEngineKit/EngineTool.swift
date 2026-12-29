@@ -80,6 +80,12 @@ public struct ToolResult: Sendable, Hashable {
         json = reply["structuredContent"] ?? JSONValue.parse(text) ?? .string(text)
     }
 
+    /// A failure to reach the engine, in the shape of a tool's own.
+    public init(failure message: String) {
+        let error: JSONValue = ["error": ["message": .string(message)]]
+        self.init(json: ["isError": true, "content": [["type": "text", "text": .string(error.compact())]]])
+    }
+
     /// The tool's result, when it succeeded.
     public var result: JSONValue? { isError ? nil : (json["result"] ?? json) }
 

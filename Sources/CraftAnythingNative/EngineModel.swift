@@ -81,7 +81,12 @@ final class EngineModel {
     /// For a check run: the engine keeps its settings and projects here instead of the person's.
     let configDir: URL?
 
+    /// Why a project's generated assets, asked for in New Build, aren't on; by project folder.
+    var assetProblems: [String: String] = [:]
+
     private var client: MCPClient?
+    /// The running engine's command line, for what only the person may do.
+    private var person: PersonCommand?
     /// The progress token whose reports go to `ghidraProgress`.
     private var progressWatch: String?
     private var watchers: [Task<Void, Never>] = []
@@ -116,6 +121,7 @@ final class EngineModel {
             let info = try await client.initialize(clientName: "CraftAnythingNative", version: "0.1.0")
             engineVersion = info["serverInfo"]?["version"]?.string ?? "?"
             self.client = client
+            person = PersonCommand(engine: engine, environment: env)
             watch(client)
             tools = try await client.listTools().sorted { $0.name < $1.name }
             await refreshSettings()
@@ -134,6 +140,15 @@ final class EngineModel {
         watchers.removeAll()
         if let client { await client.stop() }
         client = nil
+        person = nil
+    }
+
+    /// Run a tool as the person rather than as this app, which the engine takes for an agent: an
+    /// answer to an approval, or anything else that loosens what a builder may do. Only for what
+    /// the person just clicked.
+    func callAsPerson(_ name: String, _ arguments: JSONValue) async -> ToolResult {
+        guard let person else { return Self.failure("The engine isn't running.") }
+        return await person.run(name, arguments)
     }
 
     /// Run a tool. Failures to reach the engine come back as an error result, like a tool's own.
@@ -160,6 +175,12 @@ final class EngineModel {
         let r = await call("rebuild_start", .object(args), timeout: .seconds(45 * 60))
         guard let folder = r.result?["project"]?.string else {
             return .failure(BuildStartError(message: r.errorMessage ?? "The engine didn't say which project it started."))
+        }
+        // An engine from 0.8.0 on starts it with assets off, since this app is an MCP client.
+        if generateAssets, r.result?["generate_assets"]?.bool == false, let person {
+            assetProblems[folder] = await person.allowAssets(in: folder) { text in
+                await self.call("rebuild_note", ["project": .string(folder), "text": .string(text)])
+            }
         }
         await refreshProjects()
         return .success(folder)
@@ -305,7 +326,7 @@ final class EngineModel {
     }
 
     static func failure(_ message: String) -> ToolResult {
-        ToolResult(json: ["isError": true, "content": [["type": "text", "text": .string(JSONValue.object(["error": ["message": .string(message)]]).compact())]]])
+        ToolResult(failure: message)
     }
 }
 

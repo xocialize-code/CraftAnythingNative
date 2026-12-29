@@ -132,6 +132,10 @@ lists the other settings, such as `SIGN_IDENTITY=-` for an ad hoc test build.
     first. Settings shows whether Ghidra is installed and can get it (`engines_install`). When Clean room refuses
     something (`details.reason = "clean_room"`), the Tools form and the project screen offer to turn on Deep mode.
   - New Build's Game assets switch (`generate_assets`), for game stacks and the builder's choice.
+  - Answers to a project's questions and approvals go through the engine's command line, not MCP
+    (`PersonCommand`): from 0.8.0 the engine takes every MCP client for an agent, which may not answer an approval
+    or turn on generated assets. The Game assets switch does the same when the engine started a build with assets
+    off, and tells the builder with a note if its instructions had already gone out.
   - Settings › Game assets: who makes a game's pictures and which model. The choices are Gaea on this Mac (free and
     keyless, the default) or one of fal.ai's models. Settings also shows whether Gaea is answering, lists the picture
     models it offers (MES `GET /operations`), and holds the fal.ai key that 3D models still need.

@@ -107,6 +107,7 @@ struct ProjectView: View {
                 }
                 if !model.note.isEmpty { Text(model.note).foregroundStyle(.secondary).textSelection(.enabled) }
                 if let e = model.lastError { Text(e).foregroundStyle(.red).textSelection(.enabled) }
+                if let e = engine.assetProblems[model.folder] { Text(e).foregroundStyle(.red).textSelection(.enabled).accessibilityIdentifier("assetProblem") }
                 if model.refusedForCleanRoom && engine.cleanRoom { DeepModeNeeded() }
             }
             Spacer()

@@ -318,9 +318,11 @@ private struct EchoTool: NativeTool {
 }
 
 /// Against the pinned engine, when Tools/engine/pin-engine.sh has put one in Engine/bin. Its
-/// settings, projects and inbox go to temp folders.
+/// settings, projects and inbox go to temp folders. `CRAFT_ANYTHING_TEST_ENGINE` names another
+/// engine to test instead, before the pin moves to it.
 @Suite struct PinnedEngineTests {
     static var engine: URL? {
+        if let other = ProcessInfo.processInfo.environment["CRAFT_ANYTHING_TEST_ENGINE"] { return URL(fileURLWithPath: other) }
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let e = root.appendingPathComponent("Engine/bin/craft-anything-cli")
         return FileManager.default.isExecutableFile(atPath: e.path) ? e : nil
@@ -429,6 +431,117 @@ private struct EchoTool: NativeTool {
         #expect(result.isError)
         #expect(try FileManager.default.contentsOfDirectory(atPath: projects.path).isEmpty, "nothing was started")
         await client.stop()
+    }
+}
+
+/// What only the person may do, run through the engine's command line.
+@Suite struct PersonCommandTests {
+    private func command(_ script: String) throws -> PersonCommand {
+        let file = try tempDir().appendingPathComponent("engine.sh")
+        try ("#!/bin/sh\n" + script).write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return PersonCommand(engine: file, environment: ["PATH": "/usr/bin:/bin"])
+    }
+
+    @Test func argumentsGoInOnStdinAndTheAnswerComesBack() async throws {
+        // Prints its arguments and its input back, spread over lines as the engine does.
+        let echo = try command(#"printf '{\n  "result": {"args": "%s",\n  "input": %s}\n}\n' "$*" "$(cat)""#)
+        let r = await echo.run("project_inbox_answer", ["text": "It's \"mine\""])
+        #expect(!r.isError, "\(r.text)")
+        #expect(r.result?["args"]?.string == "project-inbox-answer --json -", "what was typed isn't in the process list")
+        #expect(r.result?["input"]?["text"]?.string == "It's \"mine\"")
+    }
+
+    @Test func refusalsAndFailuresAreErrors() async throws {
+        let refused = await (try command(#"echo '{"error": {"code": "no_permission", "message": "No."}}'; echo 'error: No.' >&2; exit 1"#)).run("x", [:])
+        #expect(refused.errorCode == "no_permission" && refused.errorMessage == "No.")
+        // It exits without reading a large input, and says nothing we know.
+        let broken = await (try command("echo 'no such command' >&2; exit 2")).run("x", ["text": .string(String(repeating: "a", count: 300_000))])
+        #expect(broken.errorMessage?.contains("exit 2") == true, "\(broken.text)")
+        #expect(await (try command("exec sleep 30")).run("x", [:], timeout: .milliseconds(200)).isError)
+        let missing = PersonCommand(engine: URL(fileURLWithPath: "/nonexistent/engine"), environment: [:])
+        #expect(await missing.run("x", [:]).isError)
+    }
+
+    /// A project folder with a waiting approval, as a build leaves it.
+    private func project(limits: String = "") throws -> URL {
+        let folder = try tempDir()
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("inbox"), withIntermediateDirectories: true)
+        try #"{"version":2,"name":"Snake","request":"A snake game","target":{"kind":"none"},"created_ms":0,"updated_ms":0,"stack":"Godot"\#(limits)}"#
+            .write(to: folder.appendingPathComponent("craft.json"), atomically: true, encoding: .utf8)
+        try #"{"id":"0000000000001-1","kind":"approval","title":"Run npm publish","detail":"","choices":[],"allow_text":false,"action":"publish","created_ms":1}"#
+            .write(to: folder.appendingPathComponent("inbox/0000000000001-1.request.json"), atomically: true, encoding: .utf8)
+        return folder
+    }
+
+    private func environment() throws -> [String: String] {
+        var env = EngineLocator.environment()
+        env["CRAFT_ANYTHING_CONFIG_DIR"] = try tempDir().path
+        env["CRAFT_ANYTHING_AGENT"] = nil
+        return env
+    }
+
+    /// Allow on a project's page: the engine takes it from the person, also when it refuses it from
+    /// this app's MCP connection (from 0.8.0 on).
+    @Test(.enabled(if: PinnedEngineTests.engine != nil)) func thePersonAnswersAnApproval() async throws {
+        let engine = try #require(PinnedEngineTests.engine)
+        let env = try environment()
+        let allow = { (folder: URL) -> JSONValue in ["project": .string(folder.path), "id": "0000000000001-1", "allow": true, "always": false] }
+
+        let folder = try project()
+        let r = await PersonCommand(engine: engine, environment: env).run("project_inbox_answer", allow(folder))
+        #expect(r.result?["shown"]?.string == "Allowed", "\(r.text)")
+        let saved = try JSONDecoder().decode(InboxAnswer.self, from: Data(contentsOf: folder.appendingPathComponent("inbox/0000000000001-1.answer.json")))
+        #expect(saved == InboxAnswer(allow: true))
+
+        let client = MCPClient(executable: engine, arguments: ["mcp", "--all-tools", "--inbox", try tempDir().path], environment: env)
+        try await client.start()
+        _ = try await client.initialize(clientName: "tests", version: "0")
+        let overMCP = try await client.callTool("project_inbox_answer", allow(try project()))
+        await client.stop()
+        guard overMCP.isError else { return }
+        #expect(overMCP.errorCode == "no_permission", "\(overMCP.text)")
+        // An app that an agent started doesn't get to answer either.
+        var agent = env
+        agent["CRAFT_ANYTHING_AGENT"] = "clean-room"
+        let asAgent = await PersonCommand(engine: engine, environment: agent).run("project_inbox_answer", allow(try project()))
+        #expect(asAgent.errorCode == "no_permission", "\(asAgent.text)")
+    }
+
+    /// The Game assets switch: the builder is told only when its instructions may already have gone
+    /// out, which is once the project no longer owes its limits.
+    @Test(arguments: [(#","limits_to_tell":"new""#, 0), (#","limits_to_tell":null"#, 1), ("", 1)])
+    func theBuilderIsToldWhenItsInstructionsMayHaveGoneOut(limits: String, notes expected: Int) async throws {
+        let person = try command(#"echo '{"result": {"generate_assets": true}}'"#)
+        let (problem, notes) = await allowAssets(person, in: try project(limits: limits))
+        #expect(problem == nil && notes == expected)
+    }
+
+    /// The engine turns them on for the person, and a project still owing its limits keeps owing
+    /// them (an engine from before 0.8.0 has none to owe).
+    @Test(.enabled(if: PinnedEngineTests.engine != nil)) func theEngineTurnsAssetsOnForThePerson() async throws {
+        let person = PersonCommand(engine: try #require(PinnedEngineTests.engine), environment: try environment())
+        let folder = try project(limits: #","limits_to_tell":"new""#)
+        let (problem, notes) = await allowAssets(person, in: folder)
+        #expect(problem == nil)
+        let saved = JSONValue.parse(try String(contentsOf: folder.appendingPathComponent("craft.json"), encoding: .utf8))
+        #expect(saved?["generate_assets"]?.bool == true)
+        if saved?.object?.keys.contains("limits_to_tell") == true { #expect(notes == 0) }
+    }
+
+    private func allowAssets(_ person: PersonCommand, in folder: URL) async -> (problem: String?, notes: Int) {
+        let notes = OSAllocatedUnfairLock(initialState: 0)
+        let problem = await person.allowAssets(in: folder.path) { _ in
+            notes.withLock { $0 += 1 }
+            return ToolResult(json: ["content": [["type": "text", "text": "{\"result\":{}}"]]])
+        }
+        return (problem, notes.withLock { $0 })
+    }
+
+    @Test func assetsThatStayOffAreSaid() async throws {
+        let refusing = try command(#"echo '{"error": {"code": "no_permission", "message": "Not you."}}'; exit 1"#)
+        let problem = await refusing.allowAssets(in: "/nowhere") { _ in ToolResult(failure: "unused") }
+        #expect(problem?.contains("Not you.") == true)
     }
 }
 
