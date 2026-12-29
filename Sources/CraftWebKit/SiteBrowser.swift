@@ -186,12 +186,21 @@ final class SiteBrowser: NSObject, WKNavigationDelegate {
 
     // MARK: Reading the page
 
+    /// JavaScript that turns `value` into JSON Swift can read. A page can hold half of an emoji (its
+    /// own script cut a text there), and our page scripts can leave one where they shorten a text.
+    /// JSON.stringify writes that half as an escape on its own ("\ud83c"), and Foundation refuses the
+    /// whole answer for it. It becomes U+FFFD instead.
+    /// Whole escapes are matched, so a backslash the page wrote before "ud83c" stays as it is.
+    private static func json(_ value: String) -> String {
+        #"(JSON.stringify(\#(value)\#n) ?? "null").replace(/\\(ud[89a-f][0-9a-f]{2}|.)/g, (m, e) => e.length > 1 ? "\ufffd" : m)"#
+    }
+
     /// One of the engine's read-only page scripts (an expression), its JSON value. It runs in a
     /// world of its own: the page's scripts can't see or change it, though it reads the same DOM.
     func evaluate(_ script: String) async throws(ToolFailure) -> JSONValue {
         let value: Any?
         do {
-            value = try await web.callAsyncJavaScript("return JSON.stringify(\(script)\n);", arguments: [:], in: nil, contentWorld: .defaultClient)
+            value = try await web.callAsyncJavaScript("return \(Self.json(script));", arguments: [:], in: nil, contentWorld: .defaultClient)
         } catch {
             let e = error as NSError
             let message = (e.userInfo["WKJavaScriptExceptionMessage"] as? String) ?? e.localizedDescription
@@ -205,7 +214,7 @@ final class SiteBrowser: NSObject, WKNavigationDelegate {
     /// Our health script's findings from inside the page, plus the document's own failure.
     private func health() async -> JSONValue {
         let raw = try? await web.callAsyncJavaScript(
-            "const h = window.__craftHealth; return JSON.stringify(h ? {errors: h.errors, failed: h.failed.concat(h.status()).slice(0, 50)} : null);",
+            "const h = window.__craftHealth; return \(Self.json("h ? {errors: h.errors, failed: h.failed.concat(h.status()).slice(0, 50)} : null"));",
             arguments: [:], in: nil, contentWorld: .page)
         let h = (raw as? String).flatMap(JSONValue.parse)
         var failed = h?["failed"]?.array ?? []

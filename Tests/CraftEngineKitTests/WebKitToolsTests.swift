@@ -155,13 +155,21 @@ private let nativeTools: URL? = {
         return (p, "http://127.0.0.1:\(port)/")
     }
 
+    /// Every value under `key`, at any depth.
+    private static func values(of key: String, in json: JSONValue) -> [JSONValue] {
+        if let o = json.object { return (o[key].map { [$0] } ?? []) + o.values.flatMap { values(of: key, in: $0) } }
+        return json.array?.flatMap { values(of: key, in: $0) } ?? []
+    }
+
     @Test(.enabled(if: nativeTools != nil && FileManager.default.isExecutableFile(atPath: "/usr/bin/python3")), .timeLimit(.minutes(2)))
     func capturesAPageAndItsMenuWithWebKit() async throws {
+        // The page script cuts a heading at 160 UTF-16 units: here, through the middle of an emoji.
+        let cut = String(repeating: "a ", count: 79) + "a"
         let (site, url) = try servePage("""
-            <!doctype html><html lang="en"><head><title>Live</title><style>body{margin:0;font:16px sans-serif}main{max-width:600px;margin:auto;padding:40px}
+            <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Live</title><style>body{margin:0;font:16px sans-serif}main{max-width:600px;margin:auto;padding:40px}
             [role=menu]{display:none}[aria-expanded=true]+[role=menu]{display:block}</style></head><body><main><h1>Hello</h1>
             <button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true')">Menu</button><div role="menu">Inside</div>
-            <p style="height:1500px">Tall</p><script>console.error('planted error')</script></main></body></html>
+            <h2>\(cut)\u{1F384} tree</h2><h3>Typed: \\ud83c</h3><p style="height:1500px">Tall</p><script>console.error('planted error'); document.body.title = '\u{1F384}'.charAt(0)</script></main></body></html>
             """)
         defer { site.terminate() }
         // python3's first start on a fresh machine (a CI runner) can take seconds: wait until it answers.
@@ -196,6 +204,11 @@ private let nativeTools: URL? = {
         #expect(cap["isError"] == nil, "\(cap)")
         let files = try FileManager.default.contentsOfDirectory(atPath: out.appendingPathComponent("c").path).sorted()
         #expect(files == ["README.md", "capture.json", "page.html", "screenshot-800.png"])
+        let blueprint = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: out.appendingPathComponent("c/capture.json")))
+        let headings = Self.values(of: "headings", in: blueprint).first?.array?.compactMap { $0["text"]?.string }
+        #expect(headings == ["Hello", "\(cut)\u{FFFD}", #"Typed: \ud83c"#], "half an emoji doesn't spoil the page, and typed text stays")
+        let html = try String(contentsOf: out.appendingPathComponent("c/page.html"), encoding: .utf8)
+        #expect(html.contains("title=\"\u{FFFD}\""), "nor does half an emoji the page made itself")
         let shot = try #require(RGBAImage(png: try Data(contentsOf: out.appendingPathComponent("c/screenshot-800.png"))))
         #expect(shot.width == 800 && shot.height > 1500, "the whole page, one pixel per CSS pixel")
 
