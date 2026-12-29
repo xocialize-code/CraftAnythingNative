@@ -297,7 +297,7 @@ private struct ConversationRow: View {
                     .textSelection(.enabled)
             }
         case .builder(let text):
-            Text(text)
+            Text(BuilderText.formatted(text))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         case .step(let text):

@@ -547,6 +547,36 @@ private struct EchoTool: NativeTool {
 
 /// Gaea, the media server on this Mac: what the app reads from it, and the engine making a game's
 /// picture through it (against a stand-in MES server, so it runs anywhere).
+@Suite struct BuilderTextTests {
+    private func parts(_ text: AttributedString, _ intent: InlinePresentationIntent) -> [String] {
+        text.runs.filter { $0.inlinePresentationIntent?.contains(intent) == true }.map { String(text[$0.range].characters) }
+    }
+
+    @Test func drawsBoldAndCodeAndKeepsTheLines() {
+        let text = BuilderText.formatted("**What's new:**\n- one\n  - `two`\n\n## Next\n1. three")
+        #expect(String(text.characters) == "What's new:\n- one\n  - two\n\nNext\n1. three")
+        #expect(parts(text, .stronglyEmphasized) == ["What's new:", "Next"])
+        #expect(parts(text, .code) == ["two"])
+    }
+
+    @Test func leavesCodeBlocksAsTheyWereWritten() {
+        let text = BuilderText.formatted("Run:\n```bash\nls **/*.rs\n  # not a heading\n```\nDone **now**\n```\nstill open")
+        #expect(String(text.characters) == "Run:\nls **/*.rs\n  # not a heading\nDone now\nstill open")
+        #expect(parts(text, .code) == ["ls **/*.rs\n  # not a heading", "still open"])
+    }
+
+    @Test func writesAddressesOutAndMakesNoneClickable() {
+        let text = BuilderText.formatted("See [**your** bank](https://evil.test/a), https://x.test/b and ![a shot](file:///tmp/p.png)")
+        #expect(String(text.characters) == "See your bank (https://evil.test/a), https://x.test/b and a shot (file:///tmp/p.png)")
+        #expect(text.runs.allSatisfy { $0.link == nil && $0.imageURL == nil })
+    }
+
+    @Test(arguments: ["", "plain", "a\n\n\nb\n", "Vec<String> & snake_case_name", "unfinished **bold", "#hashtag", "| a | b |\n|---|---|"])
+    func leavesOtherTextAlone(text: String) {
+        #expect(String(BuilderText.formatted(text).characters) == text)
+    }
+}
+
 @Suite struct ConversationTests {
     /// Every kind of item the engine keeps, written as it saves them and read back through
     /// `project_show`: none may reach the person as the engine's data.
