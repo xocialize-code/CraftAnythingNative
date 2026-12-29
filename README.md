@@ -155,6 +155,8 @@ private, at `xocialize/craft-anything`), based on upstream `main` at `bafcf2c` (
   - It's the default for game pictures, sent over MES on loopback. `[assets] gaea_url` and `gaea_model` change the
     address and the model.
   - 3D models stay on fal.ai.
+- a game that names no engine starts with one that's ready on this computer (Unity, Godot, Unreal, then Rust) instead
+  of stopping because Unity isn't there
 
 We don't send changes upstream. To take upstream's changes, we rebase those commits onto upstream `main` and run
 the engine's checks. After that, move the pin, run `pin-engine.sh` and run the tests again. `Engine/bin/pin.txt` records the binary's commit, version and sha256, and the toolbar shows that
