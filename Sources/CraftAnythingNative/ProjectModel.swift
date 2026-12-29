@@ -2,68 +2,6 @@ import CraftEngineKit
 import Foundation
 import Observation
 
-/// One line of a project's conversation, from `project_show`.
-struct ConversationItem: Identifiable, Hashable {
-    enum Kind: Hashable {
-        case person(String)
-        case builder(String)
-        case step(String)
-        /// What the engine had to say (a limit, a warning), and the tool calls the builder made.
-        case work(notes: EngineNotes, tools: [ToolUse])
-        case check(CheckResult)
-        case other(String, String)
-    }
-
-    struct ToolUse: Hashable {
-        var name: String
-        var ok: Bool
-    }
-
-    var id: Int
-    var kind: Kind
-
-    init(id: Int, json: JSONValue) {
-        self.id = id
-        if let s = json["User"]?.string {
-            kind = .person(s)
-        } else if let a = json["Agent"] {
-            kind = .builder(a["text"]?.string ?? "")
-        } else if let s = json["Step"] {
-            kind = .step(s["text"]?.string ?? "")
-        } else if let w = json["Work"] {
-            let tools = (w["tools"]?.array ?? []).compactMap { t -> ToolUse? in
-                guard let pair = t.array, let name = pair.first?.string else { return nil }
-                return ToolUse(name: name, ok: pair.dropFirst().first?.bool ?? true)
-            }
-            kind = .work(notes: EngineNotes(w["notes"]?.array?.compactMap(\.string) ?? []), tools: tools)
-        } else if let c = CheckResult(json: json["Check"]) {
-            kind = .check(c)
-        } else if let (key, value) = json.object?.first {
-            kind = .other(key, value.string ?? value["text"]?.string ?? value.compact())
-        } else {
-            kind = .other("", json.compact())
-        }
-    }
-}
-
-/// A check's result.
-struct CheckResult: Hashable {
-    var check: String
-    var passed: Bool
-    var note: String
-    var round: Int
-    var artifacts: [String]
-
-    init?(json: JSONValue?) {
-        guard let json, let check = json["check"]?.string else { return nil }
-        self.check = check
-        passed = json["passed"]?.bool ?? false
-        note = json["note"]?.string ?? ""
-        round = json["round"]?.int ?? 0
-        artifacts = json["artifacts"]?.array?.compactMap(\.string) ?? []
-    }
-}
-
 /// What the app shows for the selected project, refreshed while it's on screen: often while a
 /// build runs, now and then otherwise.
 @MainActor @Observable
@@ -120,8 +58,8 @@ final class ProjectModel {
             stack = r["stack"]?.string ?? ""
             browser = Self.browserName(r["browser"]?.string)
             checks = (r["checks"]?.array ?? []).compactMap(CheckResult.init(json:))
-            questions = (r["questions"]?.array ?? []).compactMap(Self.request(from:))
-            conversation = (r["conversation"]?["items"]?.array ?? []).enumerated().map { ConversationItem(id: $0.offset, json: $0.element) }
+            questions = (r["questions"]?.array ?? []).compactMap(InboxRequest.init(json:))
+            conversation = (r["conversation"]?["items"]?.array ?? []).enumerated().compactMap { ConversationItem(id: $0.offset, json: $0.element) }
             if errorFromRefresh { failed(nil) }
         } else {
             failed(s)
@@ -208,7 +146,4 @@ final class ProjectModel {
         errorFromRefresh = false
     }
 
-    private static func request(from json: JSONValue) -> InboxRequest? {
-        try? JSONDecoder().decode(InboxRequest.self, from: Data(json.compact().utf8))
-    }
 }

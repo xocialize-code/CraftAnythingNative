@@ -120,7 +120,7 @@ struct ProjectView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(model.conversation) { item in
-                        ConversationRow(item: item).id(item.id)
+                        ConversationRow(item: item, waiting: model.questions).id(item.id)
                     }
                 }
                 .padding(12)
@@ -283,6 +283,8 @@ struct ProjectView: View {
 
 private struct ConversationRow: View {
     let item: ConversationItem
+    /// What still waits for an answer.
+    let waiting: [InboxRequest]
 
     var body: some View {
         switch item.kind {
@@ -321,12 +323,66 @@ private struct ConversationRow: View {
             Label("\(c.check): \(c.note)", systemImage: c.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(c.passed ? Color.secondary : Color.red)
+        case .failure(let message, let remedy, let log):
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(message)
+                    if let remedy { Text(remedy).font(.caption).foregroundStyle(.secondary) }
+                    if let log {
+                        // Shown, never opened: the builder can write to the project's folder.
+                        Button("Show Log in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log)]) }
+                            .controlSize(.small)
+                    }
+                }
+                .textSelection(.enabled)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityLabel("Error")
+            }
+            .accessibilityIdentifier("failure")
+        case .asked(let request, let answer):
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(request.title).bold()
+                    if !request.detail.isEmpty { Text(request.detail).font(.caption).foregroundStyle(.secondary) }
+                    Text(answer.map { "Answer: \($0)" } ?? (waiting.contains { $0.id == request.id } ? "Waiting for your answer" : "Not answered"))
+                        .font(.caption)
+                }
+                .textSelection(.enabled)
+            } icon: {
+                Image(systemName: request.kind == .approval ? "checkmark.shield" : "questionmark.circle")
+                    .accessibilityLabel(request.kind == .approval ? "Approval" : "Question")
+            }
+            .accessibilityIdentifier("asked")
+        case .plan(let steps):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { _, step in PlanStepRow(step: step) }
+            }
+        case .paused:
+            Label("Paused", systemImage: "pause.circle").font(.caption).foregroundStyle(.secondary)
         case .other(let kind, let text):
-            Text(kind.isEmpty ? text : "\(kind): \(text)")
+            Text([kind, text].filter { !$0.isEmpty }.joined(separator: ": "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(4)
         }
+    }
+}
+
+/// A step of the builder's checklist: its state is in the icon, and in words for VoiceOver.
+private struct PlanStepRow: View {
+    let step: ConversationItem.PlanStep
+
+    var body: some View {
+        let (icon, state) = switch step.status {
+        case .todo: ("circle", "To do")
+        case .doing: ("circle.dotted", "In progress")
+        case .done: ("checkmark.circle", "Done")
+        case .stopped: ("stop.circle", "Stopped")
+        }
+        Label { Text(step.text) } icon: { Image(systemName: icon).accessibilityLabel(state) }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help(state)
     }
 }
 

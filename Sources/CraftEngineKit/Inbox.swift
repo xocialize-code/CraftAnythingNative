@@ -32,6 +32,12 @@ public struct InboxRequest: Sendable, Hashable, Identifiable, Codable {
         action = try c.decodeIfPresent(String.self, forKey: .action)
         createdMs = try c.decodeIfPresent(UInt64.self, forKey: .createdMs) ?? 0
     }
+
+    /// From an engine tool's result; nil when it isn't a request.
+    public init?(json: JSONValue) {
+        guard let r = try? JSONDecoder().decode(Self.self, from: Data(json.compact().utf8)) else { return nil }
+        self = r
+    }
 }
 
 /// The person's answer (`<id>.answer.json`).

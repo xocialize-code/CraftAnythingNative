@@ -547,6 +547,57 @@ private struct EchoTool: NativeTool {
 
 /// Gaea, the media server on this Mac: what the app reads from it, and the engine making a game's
 /// picture through it (against a stand-in MES server, so it runs anywhere).
+@Suite struct ConversationTests {
+    /// Every kind of item the engine keeps, written as it saves them and read back through
+    /// `project_show`: none may reach the person as the engine's data.
+    @Test(.enabled(if: PinnedEngineTests.engine != nil)) func everyItemTheEngineSendsReadsAsWords() async throws {
+        let engine = try #require(PinnedEngineTests.engine)
+        let folder = try tempDir()
+        func ask(_ id: String, _ kind: String, _ title: String, _ answer: String) -> String {
+            #"{"Ask":{"request":{"id":"\#(id)","kind":"\#(kind)","title":"\#(title)","detail":"Why","choices":[],"allow_text":false,"action":null,"created_ms":1},"answer":\#(answer)}}"#
+        }
+        let items = [
+            #"{"User":"A snake game"}"#,
+            #"{"User":{"text":"Like this\n(1 picture attached)","pictures":["attachments/a.png"]}}"#,
+            #"{"Plan":[{"text":"Draw the board","doing":"Drawing the board","status":"Done"},{"text":"Add sound","doing":"Adding sound","status":"Stopped"}]}"#,
+            #""PlanDismissed""#,
+            ask("0000000000001-1", "approval", "Run npm install", #""Allowed""#),
+            ask("0000000000002-1", "question", "Which colour?", "null"),
+            #"{"Error":{"message":"The build isn't working yet.","remediation":"Press Try again.","log":"/tmp/build.log"}}"#,
+            #"{"Error":{"message":"It stopped.","remediation":null}}"#,
+            #""Paused""#,
+        ]
+        try #"{"version":2,"name":"Snake","request":"A snake game","target":{"kind":"none"},"created_ms":0,"updated_ms":0,"stack":"Godot"}"#
+            .write(to: folder.appendingPathComponent("craft.json"), atomically: true, encoding: .utf8)
+        try #"{"version":6,"items":[\#(items.joined(separator: ","))]}"#
+            .write(to: folder.appendingPathComponent("feed.json"), atomically: true, encoding: .utf8)
+        var env = EngineLocator.environment()
+        env["CRAFT_ANYTHING_CONFIG_DIR"] = try tempDir().path
+        let client = MCPClient(executable: engine, arguments: ["mcp", "--all-tools", "--inbox", try tempDir().path], environment: env)
+        try await client.start()
+        _ = try await client.initialize(clientName: "tests", version: "0")
+        let shown = try await client.callTool("project_show", ["project": .string(folder.path)])
+        await client.stop()
+        let sent = try #require(shown.result?["conversation"]?["items"]?.array, "\(shown.text)")
+        #expect(sent.count == items.count)
+
+        let kinds = sent.enumerated().compactMap { ConversationItem(id: $0.offset, json: $0.element)?.kind }
+        try #require(kinds.count == items.count - 1, "a folded plan is nothing to show")
+        #expect(kinds[0] == .person("A snake game"))
+        #expect(kinds[1] == .person("Like this\n(1 picture attached)"))
+        #expect(kinds[2] == .plan([.init(text: "Draw the board", status: .done), .init(text: "Add sound", status: .stopped)]))
+        guard case .asked(let approval, "Allowed") = kinds[3], case .asked(let question, nil) = kinds[4] else {
+            Issue.record("\(kinds[3]) \(kinds[4])")
+            return
+        }
+        #expect(approval.kind == .approval && approval.title == "Run npm install" && approval.detail == "Why")
+        #expect(question.kind == .question && question.title == "Which colour?")
+        #expect(kinds[5] == .failure("The build isn't working yet.", remedy: "Press Try again.", log: "/tmp/build.log"))
+        #expect(kinds[6] == .failure("It stopped.", remedy: nil, log: nil))
+        #expect(kinds[7] == .paused)
+    }
+}
+
 @Suite struct EngineNotesTests {
     @Test func whatThePersonShouldReadIsKeptApartFromProgress() {
         let notes = EngineNotes(["Asking Claude Code…", "Unity isn't ready on this computer, so this game is built with Rust + macroquad.", "Stopped."])
