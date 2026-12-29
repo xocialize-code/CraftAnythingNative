@@ -547,6 +547,54 @@ private struct EchoTool: NativeTool {
 
 /// Gaea, the media server on this Mac: what the app reads from it, and the engine making a game's
 /// picture through it (against a stand-in MES server, so it runs anywhere).
+@Suite struct EngineNotesTests {
+    @Test func whatThePersonShouldReadIsKeptApartFromProgress() {
+        let notes = EngineNotes(["Asking Claude Code…", "Unity isn't ready on this computer, so this game is built with Rust + macroquad.", "Stopped."])
+        #expect(notes.messages == ["Unity isn't ready on this computer, so this game is built with Rust + macroquad.", "Stopped."])
+        #expect(notes.progress == ["Asking Claude Code…"])
+    }
+}
+
+@Suite struct BuildLimitsTests {
+    private func limits(_ budget: JSONValue, _ command: JSONValue) -> BuildLimits? {
+        func answer(_ v: JSONValue) -> ToolResult { ToolResult(json: ["content": [["type": "text", "text": .string(JSONValue.object(["result": v]).compact())]]]) }
+        return BuildLimits(budget: answer(budget), command: answer(command))
+    }
+
+    @Test func limitsReadAsAPersonWouldSayThem() throws {
+        let new = try #require(limits(["budget_usd": 10, "api_billed_usd": 0.42], ["minutes": .null, "in_effect_minutes": 120]))
+        #expect(new.spendingWords == "$10 · $0.42 billed so far")
+        #expect(new.commandWords == "2 h (from Settings)")
+        let own = try #require(limits(["budget_usd": .null, "api_billed_usd": 0], ["minutes": 90, "in_effect_minutes": 90]))
+        #expect(own.spendingWords == "No limit")
+        #expect(own.commandWords == "1 h 30 min")
+        #expect(limits(["budget_usd": 0, "api_billed_usd": .null], ["minutes": 5, "in_effect_minutes": 5])?.spendingWords == "$0", "a limit of nothing isn't no limit")
+        #expect(BuildLimits(budget: ToolResult(failure: "Unknown tool"), command: ToolResult(failure: "Unknown tool")) == nil)
+    }
+
+    /// The project's page reads them every few seconds, over the app's MCP connection: that must not
+    /// save a project from an older version in the new format, which that version can't continue.
+    @Test(.enabled(if: PinnedEngineTests.engine != nil)) func readingThemLeavesAnOlderProjectAsItWas() async throws {
+        let engine = try #require(PinnedEngineTests.engine)
+        let folder = try tempDir()
+        let file = folder.appendingPathComponent("craft.json")
+        try #"{"version":7,"name":"Snake","request":"A snake game","target":{"kind":"none"},"created_ms":0,"updated_ms":0,"stack":"Godot"}"#
+            .write(to: file, atomically: true, encoding: .utf8)
+        let before = try Data(contentsOf: file)
+        var env = EngineLocator.environment()
+        env["CRAFT_ANYTHING_CONFIG_DIR"] = try tempDir().path
+        let client = MCPClient(executable: engine, arguments: ["mcp", "--all-tools", "--inbox", try tempDir().path], environment: env)
+        try await client.start()
+        _ = try await client.initialize(clientName: "tests", version: "0")
+        let budget = try await client.callTool("project_build_budget", ["project": .string(folder.path)])
+        let command = try await client.callTool("project_command_limit", ["project": .string(folder.path)])
+        await client.stop()
+        let limits = try #require(BuildLimits(budget: budget, command: command), "\(budget.text) \(command.text)")
+        #expect(limits.spending == nil && limits.commandFromSettings && limits.commandMinutes > 0)
+        #expect(try Data(contentsOf: file) == before)
+    }
+}
+
 @Suite struct GaeaTests {
     @Test func picturesModelsComeFromTheGenerateDescriptor() {
         let ops: JSONValue = [

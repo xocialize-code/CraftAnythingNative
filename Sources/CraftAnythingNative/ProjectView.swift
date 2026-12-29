@@ -242,6 +242,20 @@ struct ProjectView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                if let limits = model.limits {
+                    GroupBox("Build limits") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            LabeledContent("Spending", value: limits.spendingWords).accessibilityIdentifier("spendingLimit")
+                            LabeledContent("Longest command", value: limits.commandWords).accessibilityIdentifier("commandLimit")
+                            Text("Spending counts only builds billed to an API key. This app can't change these limits yet.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Link("How to change them", destination: URL(string: "https://github.com/xocialize-code/CraftAnythingNative/releases/tag/v0.11.0")!)
+                                .font(.caption)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 if !model.request.isEmpty {
                     GroupBox("Asked for") { Text(model.request).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                 }
@@ -289,7 +303,20 @@ private struct ConversationRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         case .work(let notes, let tools):
-            WorkRow(notes: notes, tools: tools)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(notes.messages.enumerated()), id: \.offset) { _, note in
+                    Label(note, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("engineNote")
+                }
+                if !tools.isEmpty {
+                    WorkRow(progress: notes.progress, tools: tools)
+                } else if let last = notes.progress.last {
+                    Text(last).font(.caption).foregroundStyle(.secondary)
+                }
+            }
         case .check(let c):
             Label("\(c.check): \(c.note)", systemImage: c.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.caption)
@@ -357,14 +384,14 @@ private enum Panel: String, CaseIterable, Identifiable {
 
 /// The tool calls of one stretch of the builder's work, folded to a line.
 private struct WorkRow: View {
-    let notes: [String]
+    let progress: [String]
     let tools: [ConversationItem.ToolUse]
     @State private var open = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(notes, id: \.self) { Text($0).font(.caption) }
+                ForEach(Array(progress.enumerated()), id: \.offset) { _, p in Text(p).font(.caption) }
                 ForEach(Array(tools.enumerated()), id: \.offset) { _, t in
                     Label(t.name, systemImage: t.ok ? "checkmark" : "xmark")
                         .font(.caption.monospaced())

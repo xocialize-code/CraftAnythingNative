@@ -8,8 +8,8 @@ struct ConversationItem: Identifiable, Hashable {
         case person(String)
         case builder(String)
         case step(String)
-        /// Tool calls the builder made: (name, succeeded).
-        case work(notes: [String], tools: [ToolUse])
+        /// What the engine had to say (a limit, a warning), and the tool calls the builder made.
+        case work(notes: EngineNotes, tools: [ToolUse])
         case check(CheckResult)
         case other(String, String)
     }
@@ -35,7 +35,7 @@ struct ConversationItem: Identifiable, Hashable {
                 guard let pair = t.array, let name = pair.first?.string else { return nil }
                 return ToolUse(name: name, ok: pair.dropFirst().first?.bool ?? true)
             }
-            kind = .work(notes: w["notes"]?.array?.compactMap(\.string) ?? [], tools: tools)
+            kind = .work(notes: EngineNotes(w["notes"]?.array?.compactMap(\.string) ?? []), tools: tools)
         } else if let c = CheckResult(json: json["Check"]) {
             kind = .check(c)
         } else if let (key, value) = json.object?.first {
@@ -79,6 +79,7 @@ final class ProjectModel {
     var running = false
     var queued: Int?
     var checks: [CheckResult] = []
+    var limits: BuildLimits?
     var questions: [InboxRequest] = []
     var conversation: [ConversationItem] = []
     var lastError: String?
@@ -109,7 +110,10 @@ final class ProjectModel {
     func refresh(_ engine: EngineModel) async {
         async let show = engine.call("project_show", ["project": .string(folder), "limit": 400])
         async let status = engine.call("rebuild_status", ["project": .string(folder)])
+        async let budget = engine.call("project_build_budget", ["project": .string(folder)])
+        async let command = engine.call("project_command_limit", ["project": .string(folder)])
         let (s, st) = await (show, status)
+        limits = await BuildLimits(budget: budget, command: command)
         if let r = s.result {
             name = r["name"]?.string ?? URL(fileURLWithPath: folder).lastPathComponent
             request = r["request"]?.string ?? ""
